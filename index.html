@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wiki-Bot · a chatbot that reads Wikipedia</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="logo">🤖</div>
+      <div>
+        <h1>Wiki-Bot</h1>
+        <p class="tagline">Ask a question — I search Wikipedia, think it through, and answer with real facts.</p>
+      </div>
+    </header>
+
+    <main id="chat" class="chat">
+      <div class="msg bot">
+        <div class="bubble">
+          Hi! Ask me something like <em>“how does a Q400 work”</em> or
+          <em>“what is a black hole”</em>. I'll show you my thinking as I go.
+        </div>
+      </div>
+    </main>
+
+    <form id="form" class="composer">
+      <input
+        id="input"
+        type="text"
+        autocomplete="off"
+        placeholder="Ask me anything…"
+        aria-label="Your question"
+      />
+      <button id="send" type="submit">Ask</button>
+    </form>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
