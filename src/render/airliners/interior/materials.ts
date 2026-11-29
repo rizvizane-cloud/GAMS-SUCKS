@@ -113,16 +113,17 @@ export class InteriorLighting {
     const lvl = this.manual ? this.level : this.level * (1 - 0.75 * night);
     const lamp = 0.24 + 0.42 * lvl;                // display-referred ambient from the cabin lamps
     this.fill.value.setRGB(1.0, 0.955, 0.88).multiplyScalar(lamp * invExp);
-    const flood = 0.55 + 0.45 * night;
+    // instrument / panel flood lighting comes up as the cabin lights go down (day = lights up = panel lamps barely needed)
+    const flood = 0.55 + 0.45 * (1 - lvl);
     for (const e of this.emissives) {
       let g = 1;
       switch (e.kind) {
         case 'screen': g = invExp; break;
         case 'panel': g = flood * invExp; break;
-        case 'label': g = (0.45 + 0.35 * night) * invExp; break;
+        case 'label': g = (0.45 + 0.35 * (1 - lvl)) * invExp; break;
         case 'cabin': g = lvl * invExp; break;
         case 'floor': g = (0.25 + 0.75 * (1 - lvl)) * invExp; break;
-        case 'sign': g = (0.7 + 0.3 * night) * invExp; break;
+        case 'sign': g = (0.7 + 0.3 * (1 - lvl)) * invExp; break;
       }
       e.gain.value = e.base * g;
     }
