@@ -322,7 +322,7 @@ export class AirlinerFlightModel implements FlightModel {
     this.lastWind = { x: 0, y: 0, z: 0 };
     this.lawI = 0; this.rollI = 0; this.yawI = 0; this.phiRef = 0;
     this.autobrakeBrake = 0; this.autobrakeOn = false; this.autobrakeArmedLevel = 0; this.groundSpoilers = false;
-    this.alphaFloor = false; this.spoiler = 0; this.bellySliding = false;
+    this.alphaFloor = false; this.spoiler = 0; this.bellySliding = false; this.alphaDot = 0; this.prevAlpha = NaN;
     this.diag.landing = 'none'; this.diag.lastTouchdownFpm = 0;
     for (const e of this.engines) { e.st.failed = false; e.cut(false); }
     const gh = terrain.heightAt(init.x, init.z);
@@ -642,7 +642,7 @@ export class AirlinerFlightModel implements FlightModel {
     const D = this.data, C = D.ctl, F = D.fbw, d = this.diag, y = this.y, cfg = this.ctl.cfg;
     const se = clamp(c.elevator, -1, 1), sa = clamp(c.aileron, -1, 1), sr = clamp(c.rudder, -1, 1);
     const qbar = Math.max(d.qbar, 50);
-    this.alphaDot += ((d.alpha - this.prevAlpha) / h - this.alphaDot) * Math.min(1, h / 0.3);
+    if (this.prevAlpha === this.prevAlpha) this.alphaDot += ((d.alpha - this.prevAlpha) / h - this.alphaDot) * Math.min(1, h / 0.3);
     this.prevAlpha = d.alpha;
     const ias = casFromTas(d.vAir, { T: this.env.T, p: this.env.p, rho: this.env.rho, a: this.env.a }) / KT;
     const V = Math.max(d.vAir, 30);
@@ -687,7 +687,9 @@ export class AirlinerFlightModel implements FlightModel {
       const nzMax = flapsOut ? F.nzMaxFlap : F.nzMaxClean, nzMin = flapsOut ? F.nzMinFlap : F.nzMinClean;
       // protections
       const aS = d.alphaStall;
-      const aProt = aS - F.alphaProtMargin, aMax = aS - F.alphaMaxMargin, aFloor = aS - F.alphaFloorMargin;
+      // margins shrink at high Mach where CLmax (shock stall) is lower and the lift slope steeper
+      const msc = clamp(d.CLmax / clConfig(D.aero, cfg, 0.2).CLmax, 0.3, 1);
+      const aProt = aS - F.alphaProtMargin * msc, aMax = aS - F.alphaMaxMargin * msc, aFloor = aS - F.alphaFloorMargin * msc;
       const vmoLim = D.info.vmo + 6;
       const mmo = D.info.mmo ?? 0.8;
       const overspeed = ias > vmoLim || d.mach > mmo + 0.01;
@@ -700,7 +702,7 @@ export class AirlinerFlightModel implements FlightModel {
       let cmd = se >= 0 ? se * (nzMax - 1) : se * (1 - nzMin);
       if (overspeed && cmd < 0) cmd *= 0.3;
       let protA = false;
-      if (d.alpha > aProt - 3 * DEG) {
+      if (d.alpha > aProt - 3 * DEG * msc) {
         const aCmd = aProt + Math.max(0, se) * (aMax - aProt);
         const cmdA = 0.35 * ((aCmd - d.alpha - 2.5 * this.alphaDot) / DEG) - 0.1 * (q / DEG);
         if (cmdA < cmd) { cmd = cmdA; protA = true; }

@@ -2,11 +2,13 @@
  * Deterministic vegetation placement (pure; runs in the worker or the main thread).
  * Output: flat Float32Array of 8-float records
  *   [x, y, z, scale, yaw, tint, widthScale, species]
- * species: 0 conifer, 1 broadleaf, 2 shrub, 3 rock
+ * species: 0 spruce, 1 oak (broadleaf), 2 shrub, 3 rock, 4 pine, 5 poplar, 6 birch
+ * (billboards: 0 and 4 use the conifer silhouette; 1, 5 and 6 the broadleaf one, narrowed through widthScale)
  */
-import { Heightfield } from './heightfield';
-import { hash01, smoothstep } from './noise';
+import { Heightfield, newLandcover } from './heightfield';
+import { hash01, pcgHash21, smoothstep } from './noise';
 import { pavementSDF } from './airportLayout';
+import { ROAD_HALF, ROAD_PX, ROAD_PZ, BLOCK_X, BLOCK_Z, STREET_HALF, ARTERIAL_HALF, ARTERIAL_EVERY, roadClass, roadWarpX, roadWarpZ } from './roads';
 
 export const VEG_REC = 8;
 export const CELL_TREE = 128; // tier A cell size (individual trees)
@@ -55,12 +57,133 @@ function treesCell(hf: Heightfield, ci: number, cj: number, seed: number) {
       const d = hf.forestAt(x, z, h, nrm.y);
       if (d <= 0.02) continue;
       if (hash01(ga, gb, seed + 3) > d) continue;
-      const isCon = hash01(ga, gb, seed + 4) < hf.coniferAt(x, z, h);
+      const sp = pickSpecies(hf, x, z, h, hash01(ga, gb, seed + 4), hash01(ga, gb, seed + 9));
       const r5 = hash01(ga, gb, seed + 5);
-      const scale = isCon ? 8.5 + r5 * r5 * 14 : 7 + r5 * 8;
-      push(x, h - 0.25, z, scale, hash01(ga, gb, seed + 6) * 6.2832, hash01(ga, gb, seed + 7), 0.85 + 0.3 * hash01(ga, gb, seed + 8), isCon ? 0 : 1);
+      emitTree(sp, x, h, z, r5, hash01(ga, gb, seed + 6), hash01(ga, gb, seed + 7), hash01(ga, gb, seed + 8));
     }
   }
+  lineTrees(hf, ci, cj, seed);
+}
+
+const lcT = newLandcover();
+
+/** species by habitat: conifers (spruce high / pine dry), poplars in wet lowlands, birches in clearings, oaks elsewhere */
+function pickSpecies(hf: Heightfield, x: number, z: number, h: number, r: number, r2: number): number {
+  const con = hf.coniferAt(x, z, h);
+  if (r < con) return h < 650 && r2 < 0.45 && hf.moistAt(x, z, h) < 0.5 ? 4 : 0;
+  const m = hf.moistAt(x, z, h);
+  if (m > 0.62 && r2 < 0.22) return 5;
+  if (r2 > 0.78) return 6;
+  return 1;
+}
+
+function emitTree(sp: number, x: number, h: number, z: number, r5: number, yaw: number, tint: number, wr: number) {
+  let scale: number, ws: number;
+  switch (sp) {
+    case 0: scale = 8.5 + r5 * r5 * 16; ws = 0.8 + 0.3 * wr; break;
+    case 4: scale = 9 + r5 * 9; ws = 0.9 + 0.3 * wr; break;
+    case 5: scale = 11 + r5 * 8; ws = 0.4 + 0.12 * wr; break;
+    case 6: scale = 8 + r5 * 5; ws = 0.55 + 0.2 * wr; break;
+    default: scale = 7 + r5 * 9; ws = 0.85 + 0.35 * wr;
+  }
+  push(x, h - 0.25, z, scale, yaw * 6.2832, tint, ws, sp);
+}
+
+function worldXOfLine(n: number, z: number) { return n * ROAD_PX - (roadWarpX(0, z)); }
+function worldZOfLine(m: number, x: number) { return m * ROAD_PZ - (roadWarpZ(x, 0)); }
+
+/** Tree-lined country roads and street trees in suburbs (deterministic from the road lattice / street grid). */
+function lineTrees(hf: Heightfield, ci: number, cj: number, seed: number) {
+  const x0 = ci * CELL_TREE, z0 = cj * CELL_TREE, x1 = x0 + CELL_TREE, z1 = z0 + CELL_TREE;
+  // rural: along local + main roads inside farmland
+  if (Math.hypot(x0, z0) > 2800) {
+    const n0 = Math.floor((x0 - 300) / ROAD_PX), n1 = Math.ceil((x1 + 300) / ROAD_PX);
+    for (let n = n0; n <= n1; n++) {
+      const cls = roadClass(n, 0);
+      if (cls === 2) continue;
+      const half = ROAD_HALF[cls] + 3.2;
+      const k0 = Math.floor(z0 / 13), k1 = Math.ceil(z1 / 13);
+      for (let k = k0; k < k1; k++) {
+        const z = k * 13 + 6 * pcgHash21(k, n);
+        if (z < z0 || z >= z1) continue;
+        for (const side of [-1, 1]) {
+          if (pcgHash21(k * 2 + side, n + 77) > 0.62) continue;
+          const x = worldXOfLine(n, z) + side * (half + (pcgHash21(k, n + 5) - 0.5));
+          roadTree(hf, x, z, x0, z0, x1, z1, k * 3 + side, n, seed);
+        }
+      }
+    }
+    const m0 = Math.floor((z0 - 300) / ROAD_PZ), m1 = Math.ceil((z1 + 300) / ROAD_PZ);
+    for (let m = m0; m <= m1; m++) {
+      const cls = roadClass(m, 1);
+      if (cls === 2) continue;
+      const half = ROAD_HALF[cls] + 3.2;
+      const k0 = Math.floor(x0 / 13), k1 = Math.ceil(x1 / 13);
+      for (let k = k0; k < k1; k++) {
+        const x = k * 13 + 6 * pcgHash21(k, m + 50);
+        if (x < x0 || x >= x1) continue;
+        for (const side of [-1, 1]) {
+          if (pcgHash21(k * 2 + side, m + 177) > 0.62) continue;
+          const z = worldZOfLine(m, x) + side * (half + (pcgHash21(k, m + 6) - 0.5));
+          roadTree(hf, x, z, x0, z0, x1, z1, k * 3 + side, m + 1000, seed);
+        }
+      }
+    }
+  }
+  // urban: street trees along the street grid (not downtown)
+  if (hf.sitesNear((x0 + x1) / 2, (z0 + z1) / 2).length > 0) {
+    const kx0 = Math.floor(x0 / BLOCK_X), kx1 = Math.ceil(x1 / BLOCK_X);
+    for (let kx = kx0; kx <= kx1; kx++) {
+      const hw = (((kx % ARTERIAL_EVERY) + ARTERIAL_EVERY) % ARTERIAL_EVERY === 0 ? ARTERIAL_HALF : STREET_HALF) + 1.7;
+      const kz0 = Math.floor(z0 / 17), kz1 = Math.ceil(z1 / 17);
+      for (let k = kz0; k < kz1; k++) {
+        const z = k * 17 + 8;
+        if (z < z0 || z >= z1) continue;
+        for (const side of [-1, 1]) {
+          const x = kx * BLOCK_X + side * hw;
+          if (x < x0 || x >= x1) continue;
+          streetTree(hf, x, z, k * 2 + side, kx, seed);
+        }
+      }
+    }
+    const kz0b = Math.floor(z0 / BLOCK_Z), kz1b = Math.ceil(z1 / BLOCK_Z);
+    for (let kz = kz0b; kz <= kz1b; kz++) {
+      const hw = (((kz % ARTERIAL_EVERY) + ARTERIAL_EVERY) % ARTERIAL_EVERY === 0 ? ARTERIAL_HALF : STREET_HALF) + 1.7;
+      const kx0b = Math.floor(x0 / 19), kx1b = Math.ceil(x1 / 19);
+      for (let k = kx0b; k < kx1b; k++) {
+        const x = k * 19 + 9;
+        if (x < x0 || x >= x1) continue;
+        for (const side of [-1, 1]) {
+          const z = kz * BLOCK_Z + side * hw;
+          if (z < z0 || z >= z1) continue;
+          streetTree(hf, x, z, k * 2 + side, kz + 5000, seed);
+        }
+      }
+    }
+  }
+}
+
+function roadTree(hf: Heightfield, x: number, z: number, x0: number, z0: number, x1: number, z1: number, a: number, b: number, seed: number) {
+  if (x < x0 || x >= x1 || z < z0 || z >= z1) return;
+  const h = hf.heightAt(x, z);
+  if (h < 6 || h > 600 || hf.lastRiver > 0.0) return;
+  if (hf.urbanAt(x, z) > 0.05) return;
+  hf.normalAt(x, z, nrm, 2.0);
+  if (nrm.y < 0.95) return;
+  if (pavementSDF(x, z) < 60) return;
+  const r = hash01(a, b, seed + 61);
+  const sp = r < 0.55 ? 5 : r < 0.8 ? 1 : 6;
+  emitTree(sp, x, h, z, hash01(a, b, seed + 62), hash01(a, b, seed + 63), hash01(a, b, seed + 64), hash01(a, b, seed + 65));
+}
+
+function streetTree(hf: Heightfield, x: number, z: number, a: number, b: number, seed: number) {
+  hf.urbanInfo(x, z, lcT);
+  if (lcT.urban < 0.25 || lcT.core > 0.55) return;
+  if (hash01(a, b, seed + 71) > 0.72) return;
+  const h = hf.heightAt(x, z);
+  if (h < 4) return;
+  const r = hash01(a, b, seed + 72);
+  emitTree(r < 0.3 ? 5 : r < 0.5 ? 6 : 1, x, h, z, 0.15 + 0.35 * hash01(a, b, seed + 73), hash01(a, b, seed + 74), hash01(a, b, seed + 75), hash01(a, b, seed + 76));
 }
 
 function farCell(hf: Heightfield, ci: number, cj: number, seed: number) {
@@ -108,7 +231,8 @@ function underCell(hf: Heightfield, ci: number, cj: number, seed: number) {
         hf.normalAt(x, z, nrm, 2.0);
         if (nrm.y < 0.8) continue;
         const f = hf.forestAt(x, z, h, nrm.y);
-        const dens = 0.035 + 0.5 * f;
+        if (hf.urbanAt(x, z) > 0.1) continue;
+        const dens = 0.06 + 0.55 * f + 0.12 * hf.moistAt(x, z, h);
         if (hash01(ga, gb, seed + 23) > dens) continue;
         if (pavementSDF(x, z) < 60) continue;
         const sc = 0.7 + 1.2 * hash01(ga, gb, seed + 24);
@@ -132,7 +256,8 @@ function underCell(hf: Heightfield, ci: number, cj: number, seed: number) {
         if (h < 1.5) continue;
         hf.normalAt(x, z, nrm, 2.0);
         const rockish = Math.max(1 - smoothstep(0.7, 0.92, nrm.y), 0.8 * smoothstep(1150, 1900, h));
-        const dens = 0.012 + 0.32 * rockish * rockish;
+        if (hf.urbanAt(x, z) > 0.1) continue;
+        const dens = 0.014 + 0.34 * rockish * rockish;
         if (hash01(ga, gb, seed + 33) > dens) continue;
         if (pavementSDF(x, z) < 60) continue;
         const big = hash01(ga, gb, seed + 34);
