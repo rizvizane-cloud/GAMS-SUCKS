@@ -1,0 +1,59 @@
+import * as THREE from 'three';
+
+/** Uniform objects shared (by reference) by every world material so one update lights everything. */
+export interface WorldUniforms {
+  sunDir: { value: THREE.Vector3 };
+  sunColor: { value: THREE.Color };
+  skyColor: { value: THREE.Color };
+  groundColor: { value: THREE.Color };
+  time: { value: number };
+  /** 0 = full day, 1 = night (drives light intensity) */
+  night: { value: number };
+}
+
+export function createWorldUniforms(): WorldUniforms {
+  return {
+    sunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2).normalize() },
+    sunColor: { value: new THREE.Color(3, 2.8, 2.5) },
+    skyColor: { value: new THREE.Color(0.3, 0.42, 0.62) },
+    groundColor: { value: new THREE.Color(0.12, 0.11, 0.09) },
+    time: { value: 0 },
+    night: { value: 0 },
+  };
+}
+
+const tmpA = new THREE.Color();
+const tmpB = new THREE.Color();
+
+function sstep(e0: number, e1: number, x: number): number {
+  const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** Derive sun colour / hemisphere ambient from the sun direction (and the scene fog colour if any). */
+export function updateWorldLighting(u: WorldUniforms, sunDir: THREE.Vector3, fogColor: THREE.Color | null) {
+  u.sunDir.value.copy(sunDir).normalize();
+  const e = u.sunDir.value.y;
+  const day = sstep(-0.06, 0.1, e);
+  const warm = 1 - sstep(0.0, 0.45, e); // 1 near the horizon
+  // direct sun: warm and dimmer near the horizon
+  tmpA.setRGB(1.0, 0.93 - 0.42 * warm, 0.82 - 0.62 * warm);
+  const atten = 0.35 + 0.65 * sstep(0.0, 0.35, e);
+  u.sunColor.value.copy(tmpA).multiplyScalar(3.1 * day * atten);
+  // sky ambient
+  tmpA.setRGB(0.30, 0.42, 0.62).multiplyScalar(0.95);
+  tmpB.setRGB(0.42, 0.30, 0.30).multiplyScalar(0.7);
+  tmpA.lerp(tmpB, warm * 0.6 * day);
+  tmpA.multiplyScalar(0.06 + 0.94 * day);
+  // night tint
+  const nightCol = tmpB.setRGB(0.012, 0.018, 0.04);
+  tmpA.lerp(nightCol, 1 - day).addScalar(0.0);
+  if (fogColor) {
+    // let the atmosphere colour tint the ambient a little (aerial perspective consistency)
+    const fc = new THREE.Color().copy(fogColor).multiplyScalar(0.55 * (0.1 + 0.9 * day));
+    tmpA.lerp(fc, 0.3);
+  }
+  u.skyColor.value.copy(tmpA);
+  u.groundColor.value.setRGB(0.13, 0.115, 0.09).multiplyScalar(0.05 + 0.95 * day * (0.35 + 0.65 * sstep(0, 0.3, e)));
+  u.night.value = 1 - day;
+}
