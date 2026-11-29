@@ -94,12 +94,10 @@ describe('engine controls', () => {
 describe('transonic effects', () => {
   it('drag rises steeply beyond Mcrit, Mach tuck pitches nose-down and buffet appears near Mmo', () => {
     const alt = 35_000 * FT, a = isaAtmosphere(alt).a;
-    const at = (M: number) => trimFlight(M * a, alt, { aircraft: 'corvid-n200', massKg: 62_000, throttle: 0.6 });
     const t78 = trimFlight(0.78 * a, alt, { aircraft: 'corvid-n200', massKg: 62_000 });
     const t85 = trimFlight(0.85 * a, alt, { aircraft: 'corvid-n200', massKg: 62_000 });
     const cd = (tr: typeof t78) => tr.dragN / (0.5 * isaAtmosphere(alt).rho * (tr.mach * a) ** 2 * 122);
     console.log(`corvid CD M0.78 ${cd(t78).toFixed(4)} -> M0.85 ${cd(t85).toFixed(4)}; stab ${(t78.stabRad / DEG).toFixed(2)} -> ${(t85.stabRad / DEG).toFixed(2)} deg; thr ${t78.throttle.toFixed(2)} -> ${t85.throttle.toFixed(2)}`);
-    void at;
     // Mach tuck: at the same AoA and configuration the pitching moment goes nose-down past Mcrit
     const D = createFlightModel('corvid-n200').data;
     const cfg = { fL: 0, fD: 0, slat: 0, gear: 0, spoiler: 0, rollSp: 0, de: 0, ih: 0, da: 0, dr: 0, geLift: 1, geInd: 1 };

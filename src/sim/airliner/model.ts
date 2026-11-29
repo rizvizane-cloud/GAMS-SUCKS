@@ -299,13 +299,12 @@ export class AirlinerFlightModel implements FlightModel {
     const vmoMach = casFromTas(mmo * atm.a, atm) / KT;
     let fuelFlow = 0;
     for (const e of this.engines) fuelFlow += e.st.fuelFlowKgH;
-    const prop = D.engine.kind === 'turboprop';
     return {
       ias: casFromTas(tas, atm), tas, groundSpeed: gs, mach: tas / atm.a,
       aoa: d.alpha, sideslip: d.beta, verticalSpeed: st.velocity.y, heading, pitch, roll,
       altitudeMSL: st.position.y, altitudeAGL: Math.max(0, ra),
       nz: -d.sfZ / G0, airDensity: atm.rho, pressure: atm.p, temperature: atm.T,
-      rpm: prop ? (this.engines[0].st.n1 / 100) * (D.engine as { propRpm: number }).propRpm : 0,
+      rpm: this.shaftRpm(),
       manifoldPressure: atm.p,
       fuelFlowKgPerHour: fuelFlow, fuelKg: st.fuelKg, flaps: st.flapsActual,
       turnRate: -omegaWorldY, slipBall: clamp(-d.sfY / (0.2 * G0), -1, 1),
@@ -1139,8 +1138,15 @@ export class AirlinerFlightModel implements FlightModel {
     s.velocity.x = y[3]; s.velocity.y = y[4]; s.velocity.z = y[5];
     s.quaternion.x = y[6]; s.quaternion.y = y[7]; s.quaternion.z = y[8]; s.quaternion.w = y[9];
     s.angularVelocity.x = y[10]; s.angularVelocity.y = y[11]; s.angularVelocity.z = y[12];
+    s.engineRPM = this.shaftRpm();
+  }
+
+  /** Propeller RPM (turboprop) or fan RPM at ~450 m/s tip speed for 100% N1 (turbofan), engine 1. */
+  private shaftRpm(): number {
     const e0 = this.engines[0]?.st as EngineState | undefined;
-    s.engineRPM = this.data.engine.kind === 'turboprop' && e0 ? (e0.n1 / 100) * this.data.engine.propRpm : 0;
+    if (!e0) return 0;
+    const E = this.data.engine;
+    return E.kind === 'turboprop' ? (e0.n1 / 100) * E.propRpm : (e0.n1 / 100) * ((450 / (Math.PI * E.fanDiameter)) * 60);
   }
 }
 

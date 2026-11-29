@@ -74,7 +74,6 @@ describe('Corvid N200: cruise FL350 M0.78', () => {
     expect(tr.fuelFlowKgH / 2).toBeGreaterThan(1000);
     expect(tr.fuelFlowKgH / 2).toBeLessThan(1400);
 
-    const kias = tasFromCas(1, isaAtmosphere(alt)); void kias;
     const fm = createFlightModel(ID);
     fm.setLoadout({ fuelKg: 8000, payloadKg: 62_000 - fm.data.mass.oew - 8000 });
     fm.reset({ x: 0, z: 0, headingRad: 0, altitudeAGL: alt, airspeed: tas, engineRunning: true }, FLAT);

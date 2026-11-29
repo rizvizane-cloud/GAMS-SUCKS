@@ -109,12 +109,13 @@ describe('systems timing', () => {
     const g = onRunway('corvid-n200');
     g.state.velocity.z = -120 * KT; // rolling north at 120 kt
     let tDep = 0, minT = 0;
-    fly(g, ctl({ throttle: 0, reverse: 1 }), 12, (t) => {
+    const cr = ctl({ throttle: 0, reverse: 1 });
+    fly(g, cr, 12, (t) => {
       if (!tDep && g.state.reverser! >= 1) tDep = t;
       minT = Math.min(minT, g.state.engines![0].thrustN);
-      holdHeading(g, (g as unknown as { _c?: object })._c as never ?? ctl());
+      holdHeading(g, cr);
     });
-    console.log(`corvid reverser deploy ${tDep.toFixed(2)} s, max reverse thrust ${(-minT / 1000).toFixed(1)} kN/engine (${(100 * -minT / g.data.engine.kind.length / 1).toFixed(0)})`);
+    console.log(`corvid reverser deploy ${tDep.toFixed(2)} s, max reverse thrust ${(-minT / 1000).toFixed(1)} kN/engine`);
     expect(tDep).toBeGreaterThan(1.3);
     expect(tDep).toBeLessThan(2.2);
     const frac = -minT / (fm.data.info.engineThrustN ?? 1);
