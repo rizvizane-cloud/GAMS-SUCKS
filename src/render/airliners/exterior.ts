@@ -109,7 +109,9 @@ export function buildAirlinerExterior(id: AircraftId): ExteriorModel {
   const detents = info.flapDetentsDeg;
   const eps = engineList();
   function engineList() { return eng.engines; }
-  const hullHide = fus.hideInside;
+  const hullHide: { visible: boolean }[] = [...fus.hideInside];
+  if (gear.wells) hullHide.push(gear.wells);
+  gear.group.traverse((o) => { if (o.name.startsWith('door-')) hullHide.push(o); });
   let lastStabAngle = 0;
 
   function update(c: ControlInputs, s: AircraftState, dtIn: number) {

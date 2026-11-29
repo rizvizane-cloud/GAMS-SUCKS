@@ -193,12 +193,6 @@ export function buildWings(spec: Spec, m: WingMats): WingRig {
       g.translate(base.x, base.y, base.z);
       staticParts.push(paint(g, KIND.NEUTRAL));
     }
-    for (const x of W.fenceX) {
-      const f = geo.frame(x, side);
-      const pts = [f.le.clone().addScaledVector(f.chordDir, f.chord * 0.02).addScaledVector(f.upDir, -f.chord * f.t * 0.2), f.le.clone().addScaledVector(f.chordDir, f.chord * 0.6).addScaledVector(f.upDir, f.chord * f.t * 0.7)];
-      const fence = std(new (class extends BufferGeometry {})());
-      void fence; void pts;
-    }
   }
   void surfR; void frameR;
   const statics = new Mesh(mergeG(staticParts), m.paint);

@@ -45,8 +45,10 @@ for (const [ac, c] of Object.entries(CLOSE)) {
   add(`cl-${tag}-nightclose`, `ac=${ac}&night=1&n1=30&${cam(c.night)}&fov=46&st=0.03`);
   add(`cl-${tag}-mainwing`, `ac=${ac}&${cam(c.mainwing)}&fov=46&n1=0&flaps=1&spoil=1&ail=0.7`);
 }
+for (const ac of ['corvid-n200', 'albatross-w300', 'kestrel-t70']) add(`stat-${ac.split('-')[0]}`, `ac=${ac}&bare=1&x=-40&y=10&z=-50&la=0,0,0&fov=40&n1=40&night=1&fog=0`);
 add('ext-corvid-front', 'ac=corvid-n200&x=0&y=3&z=-40&la=0,0.5,0&fov=30&n1=0');
 add('ext-corvid-nose', 'ac=corvid-n200&x=-8&y=2.2&z=-24&la=0,0.4,-16&fov=36&n1=0');
+for (const ac of ['albatross-w300', 'kestrel-t70']) for (const v of ['tail-fin', 'wing-left', 'nose-gear', 'belly']) add(`ext-view-${ac.split('-')[0]}-${v}`, `ac=${ac}&view=${v}&w=960&h=540`);
 add('ext-view-tail', 'ac=corvid-n200&view=tail-fin&w=960&h=540');
 add('ext-view-wing', 'ac=corvid-n200&view=wing-left&w=960&h=540');
 add('ext-view-nose', 'ac=corvid-n200&view=nose-gear&w=960&h=540');

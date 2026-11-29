@@ -180,6 +180,13 @@ function streetTree(hf: Heightfield, x: number, z: number, a: number, b: number,
   hf.urbanInfo(x, z, lcT);
   if (lcT.urban < 0.25 || lcT.core > 0.55) return;
   if (hash01(a, b, seed + 71) > 0.72) return;
+  // keep clear of both street axes (no trees in intersections / cross streets)
+  const kx = Math.round(x / BLOCK_X), kz = Math.round(z / BLOCK_Z);
+  const hx = (((kx % ARTERIAL_EVERY) + ARTERIAL_EVERY) % ARTERIAL_EVERY === 0 ? ARTERIAL_HALF : STREET_HALF);
+  const hz = (((kz % ARTERIAL_EVERY) + ARTERIAL_EVERY) % ARTERIAL_EVERY === 0 ? ARTERIAL_HALF : STREET_HALF);
+  if (Math.abs(x - kx * BLOCK_X) < hx + 0.9 && Math.abs(z - kz * BLOCK_Z) < hz + 6) return;
+  if (Math.abs(z - kz * BLOCK_Z) < hz + 0.9 && Math.abs(x - kx * BLOCK_X) < hx + 6) return;
+  if (Math.abs(x - kx * BLOCK_X) < hx + 0.9 || Math.abs(z - kz * BLOCK_Z) < hz + 0.9) { /* along the kerb: fine */ }
   const h = hf.heightAt(x, z);
   if (h < 4) return;
   const r = hash01(a, b, seed + 72);

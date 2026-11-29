@@ -216,8 +216,9 @@ describe('surfaceAt', () => {
       expect(terrain.surfaceAt(w.x, w.z)).toBe('runway');
       toWorld(a, 22, k, w);
       expect(terrain.surfaceAt(w.x, w.z)).toBe('runway');
-      toWorld(a, 40, k, w);
-      expect(terrain.surfaceAt(w.x, w.z)).not.toBe('runway');
+      toWorld(a, 30, k, w);
+      // beside the strip: runway only where an exit / taxiway really is there
+      expect(terrain.surfaceAt(w.x, w.z) === 'runway').toBe(localPavementSDF(AIRPORT_SPECS[1], 30, k) < 0);
     }
     toWorld(a, 0, 1500, w);
     expect(terrain.surfaceAt(w.x, w.z)).not.toBe('runway');

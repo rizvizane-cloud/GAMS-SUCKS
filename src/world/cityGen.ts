@@ -109,7 +109,7 @@ function block(hf: Heightfield, kx: number, kz: number, cx: number, cz: number, 
       const tH = Math.max(TALL_MIN + 2, 24 + 200 * Math.pow(core, 1.6) * kscale * (0.35 + 0.65 * rr));
       const tw = lw * (0.55 + 0.3 * rg), td = (D - 3) * (0.55 + 0.3 * rr);
       rec(lcx + (rr - 0.5) * (lw - tw) * 0.5, gl + (far ? 0 : podH), cz + (rg - 0.5) * (D - td) * 0.5, 0, tw, tH - (far ? 0 : podH), td, 0, seed, mat, lit, far ? 3 : 0.2);
-      if (tH > 90 && rr > 0.3) rec(lcx, gl + tH, cz, 0, tw * 0.6, 7 + 14 * rg, td * 0.6, 0, seed, mat, lit, 0.2);
+      if (!far && tH > 90 && rr > 0.3) rec(lcx, gl + tH, cz, 0, tw * 0.6, 7 + 14 * rg, td * 0.6, 0, seed, mat, lit, 0.2);
     }
   } else if (zone === Zone.Mid) {
     const nx = r2 < 0.5 ? 2 : 3, nz = 2;
@@ -153,7 +153,7 @@ function block(hf: Heightfield, kx: number, kz: number, cx: number, cz: number, 
         const gl = hf.heightAt(hx, hz);
         const hw = 10 + 4 * hr, hd = 8.5 + 4 * pcgHash21(i, row + kx);
         rec(hx, gl, hz, 0, hw, 5.5 + 3 * hr, hd, 1, hr, 3, lit * (0.6 + 0.8 * hr), 2);
-        if (hr > 0.78) rec(hx + hw * 0.65, gl, hz + (row === 0 ? 1 : -1) * hd * 0.7, 0, 4.5, 2.8, 5.5, 0, hr, 3, 0.2, 1.5); // garage
+        if (hr > 0.78) rec(hx + (i < nx / 2 ? 1 : -1) * (hw * 0.5 + 0.5), gl, hz + (row === 0 ? 1 : -1) * hd * 0.7, 0, 4.5, 2.8, 5.5, 0, hr, 3, 0.2, 1.5); // garage
       }
     }
     if (zone === Zone.Village && core > 0.5 && r3 > 0.55) {

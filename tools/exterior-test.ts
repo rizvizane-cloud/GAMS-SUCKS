@@ -51,11 +51,12 @@ scene.add(sun);
 scene.add(new THREE.HemisphereLight(0xbcd4ee, 0x4a5030, night > 0.5 ? 0.05 : 0.6));
 
 // ground with a runway strip
+const bare = params.get('bare') === '1';
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x4f6338, roughness: 0.95 }));
-ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; ground.position.y = -0.02; scene.add(ground);
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; ground.position.y = -0.02; if (!bare) scene.add(ground);
 const rw = new THREE.Mesh(new THREE.PlaneGeometry(60, 1200), new THREE.MeshStandardMaterial({ color: 0x4d4d52, roughness: 0.9 }));
-rw.rotation.x = -Math.PI / 2; rw.receiveShadow = true; scene.add(rw);
-for (let i = -10; i <= 10; i++) {
+rw.rotation.x = -Math.PI / 2; rw.receiveShadow = true; if (!bare) scene.add(rw);
+for (let i = -10; i <= 10 && !bare; i++) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 12), new THREE.MeshBasicMaterial({ color: 0xcfcfcf }));
   m.rotation.x = -Math.PI / 2; m.position.set(0, 0.01, i * 30); scene.add(m);
 }

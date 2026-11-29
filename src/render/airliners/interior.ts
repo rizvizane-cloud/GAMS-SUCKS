@@ -76,8 +76,8 @@ export function buildAirlinerInterior(id: AircraftId): AirlinerInterior {
     { id: 'first-officer', label: 'First Officer', kind: 'interior', object: mkAnchor('first-officer', eyeF), fov: 70, allowLook: true, lookLimitDeg: { yaw: 120, pitch: 50 } },
     { id: 'jumpseat', label: 'Jumpseat', kind: 'interior', object: mkAnchor('jumpseat', vp.jumpseat), fov: 68, allowLook: true, lookLimitDeg: { yaw: 120, pitch: 50 } },
     { id: 'cabin-aisle', label: 'Cabin - aisle', kind: 'interior', object: mkAnchor('cabin-aisle', vp.aisle, 180, -2), fov: 68, allowLook: true, lookLimitDeg: { yaw: 150, pitch: 45 } },
-    { id: 'cabin-left-window', label: 'Cabin - left window', kind: 'interior', object: mkAnchor('cabin-left-window', vp.leftWindow, 90 - 36, -13), fov: 64, allowLook: true, lookLimitDeg: { yaw: 70, pitch: 40 } },
-    { id: 'cabin-right-window', label: 'Cabin - right window', kind: 'interior', object: mkAnchor('cabin-right-window', vp.rightWindow, -(90 - 36), -13), fov: 64, allowLook: true, lookLimitDeg: { yaw: 70, pitch: 40 } },
+    { id: 'cabin-left-window', label: 'Cabin - left window', kind: 'interior', object: mkAnchor('cabin-left-window', vp.leftWindow, 90 - vp.windowYawDeg, vp.windowPitchDeg), fov: 78, allowLook: true, lookLimitDeg: { yaw: 70, pitch: 40 } },
+    { id: 'cabin-right-window', label: 'Cabin - right window', kind: 'interior', object: mkAnchor('cabin-right-window', vp.rightWindow, -(90 - vp.windowYawDeg), vp.windowPitchDeg), fov: 78, allowLook: true, lookLimitDeg: { yaw: 70, pitch: 40 } },
   ];
   // keep the window the passenger looks through open
   for (const [side, z] of [[-1, vp.leftWindow.z], [1, vp.rightWindow.z]] as const) {

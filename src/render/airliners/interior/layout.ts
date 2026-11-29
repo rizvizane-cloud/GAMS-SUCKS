@@ -256,23 +256,27 @@ export function screenSlots(spec: InteriorSpec, aspect: Record<ScreenName, numbe
   return out;
 }
 
-export function viewPositions(spec: InteriorSpec, layout: CabinLayout): { aisle: V3; leftWindow: V3; rightWindow: V3; jumpseat: V3 } {
+export function viewPositions(spec: InteriorSpec, layout: CabinLayout): { aisle: V3; leftWindow: V3; rightWindow: V3; jumpseat: V3; windowPitchDeg: number; windowYawDeg: number } {
   const info = spec.info;
   const f = spec.floorY;
   // window seat just aft of the engine plane, so the engine is ahead through the window and the wing sweeps below / behind
   const engZ = info.enginePos.length ? info.enginePos[0].z : -3;
-  const wingZ = engZ + 2.2;
+  const wingZ = engZ + 1.4;
   let best = layout.rows[0];
   for (const r of layout.rows) if (Math.abs(r.z - wingZ) < Math.abs(best.z - wingZ)) best = r;
-  const eyeH = f + 1.12;
-  const lx = best.seatXs[0] ?? -1.4, rx = best.seatXs[best.seatXs.length - 1] ?? 1.4;
-  const inset = 0;
+  // the camera sits just inside the glass at window-centre height, so the hole frames the view (a real passenger leans in the same way)
+  const eyeH = f + spec.cabin.window.sill + spec.cabin.window.h / 2 + 0.05;
   const wallX = Math.sqrt(Math.max(0.1, spec.innerR ** 2 - eyeH ** 2));
-  const lWin = -(Math.min(wallX - 0.36, Math.abs(lx) + 0.04)), rWin = Math.min(wallX - 0.36, Math.abs(rx) + 0.04);
+  const lWin = -(wallX - 0.17), rWin = wallX - 0.17;
+  const nearestWin = (side: -1 | 1) => layout.windows.filter((w) => w.side === side).reduce((a, b) => (Math.abs(b.z - best.z) < Math.abs(a.z - best.z) ? b : a), { z: best.z, side }).z;
+  const inset = 0;
   return {
     aisle: { x: 0, y: f + 1.62, z: layout.rows[0].z - 0.5 },
-    leftWindow: { x: lWin + inset, y: eyeH, z: best.z },
-    rightWindow: { x: rWin - inset, y: eyeH, z: best.z },
+    leftWindow: { x: lWin + inset, y: eyeH, z: nearestWin(-1) },
+    rightWindow: { x: rWin - inset, y: eyeH, z: nearestWin(1) },
     jumpseat: { x: 0, y: info.eyePoint.y - 0.12, z: info.eyePoint.z + 1.05 },
+    // high-wing turboprop: the engine nacelle + wing are level with / above the passenger; jets look down onto the wing
+    windowPitchDeg: info.category === 'regional-turboprop' ? 3 : -18,
+    windowYawDeg: 24,
   };
 }

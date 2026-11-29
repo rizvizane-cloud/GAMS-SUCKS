@@ -14,6 +14,8 @@ export const SEA_LEVEL = 0;
 export const FLAT_RADIUS = AIRPORT_SPECS[0].plateauR;
 export const BLEND_WIDTH = AIRPORT_SPECS[0].blendW;
 const NO_SITES: Settlement[] = [];
+/** settlements are a pure function of the seed: share them between Heightfield instances of the same thread */
+const SITE_CACHE = new Map<number, Settlement[]>();
 const SITE_CELL = 8192;
 
 /** Output of Heightfield.landcover() */
@@ -83,10 +85,15 @@ export class Heightfield {
   /** Settlements (lazily built from the un-flattened height function). */
   get sites(): Settlement[] {
     if (!this._sites) {
-      this._sites = buildSettlements(this.seed, {
-        hBase: (x, z) => this.heightBase(x, z),
-        riverNoise: (x, z) => this.riverNoiseAt(x, z),
-      });
+      let cached = SITE_CACHE.get(this.seed);
+      if (!cached) {
+        cached = buildSettlements(this.seed, {
+          hBase: (x, z) => this.heightBase(x, z),
+          riverNoise: (x, z) => this.riverNoiseAt(x, z),
+        });
+        SITE_CACHE.set(this.seed, cached);
+      }
+      this._sites = cached;
       const idx = new Map<number, Settlement[]>();
       for (const st of this._sites) {
         const R = st.r * SITE_BLEND_K * 1.25;
@@ -278,7 +285,9 @@ export class Heightfield {
     const altOk = 1 - smoothstep(1300, 1700, h);
     const dry = 1 - smoothstep(0.35, 0.7, rockish);
     
-    const away = smoothstep(900, 2600, r) * smoothstep(0, 90, pavementSDF(x, z));
+    const sdfP = pavementSDF(x, z);
+    if (sdfP < 70) return 0;
+    const away = smoothstep(900, 2600, r) * smoothstep(70, 220, sdfP);
     const landOk = smoothstep(3.0, 9.0, h);
     let corridor = 1;
     if (r > 2600) {
@@ -446,6 +455,7 @@ export interface TerrainProviderEx extends TerrainProvider {
 
 export function createTerrainProvider(seed = 1337): TerrainProviderEx {
   const hf = new Heightfield(seed);
+  hf.sites; // build the settlement flattening up front (~0.2 s) instead of as a hitch in the first frame
   return {
     seed,
     waterLevel: SEA_LEVEL,

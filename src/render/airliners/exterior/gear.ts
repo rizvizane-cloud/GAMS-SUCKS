@@ -39,7 +39,7 @@ export interface GearRig {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-function tyreGeometry(R: number, W: number, seg = 44): { tyre: BufferGeometry; hubOuter: BufferGeometry } {
+function tyreGeometry(R: number, W: number, seg = 36): { tyre: BufferGeometry; hubOuter: BufferGeometry } {
   const rim = R * 0.60;
   const h = W / 2;
   const prof: [number, number][] = [];
