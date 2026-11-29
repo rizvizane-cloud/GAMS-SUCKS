@@ -154,7 +154,7 @@ void main(){
     else if (mat == 2) { bay = 3.4; flr = 3.3; ww = 0.42; wh = 0.5; }
     else if (mat == 3) { bay = 4.2; flr = 2.8; ww = 0.36; wh = 0.42; }
     else if (mat == 4) { bay = 6.0; flr = 5.5; ww = 0.7; wh = 0.15; }
-    else if (mat == 5) { bay = 1000.0; flr = 1000.0; ww = 0.0; wh = 0.0; }
+    else if (mat >= 5) { bay = 1000.0; flr = 1000.0; ww = 0.0; wh = 0.0; }
     vec2 cell = vec2(fc.x / bay, fc.y / flr);
     vec2 cid = floor(cell);
     vec2 f = fract(cell);
@@ -171,6 +171,7 @@ void main(){
     if (mat == 2) { vec2 br = vec2(fc.x / 0.24, fc.y / 0.075 + 0.5 * floor(fc.x / 0.24)); float m = 1.0 - smoothstep(0.0, 0.07, min(fract(br.x), fract(br.y))) * 0.0; albedo *= 0.9 + 0.2 * hash21_(floor(br)); }
     if (mat == 4) { albedo *= 0.88 + 0.12 * sin(fc.x * 34.0); rough = 0.45; metal = 0.35; }
     if (mat == 5) { albedo = vec3(0.32, 0.32, 0.31) * (0.8 + 0.4 * noise2_(vLocal.xz * 0.5)); rough = 0.9; }
+    if (mat == 6) { albedo = vec3(0.30, 0.32, 0.31) * (0.85 + 0.3 * noise2_(vLocal.xy * 2.0)); rough = 0.5; metal = 0.5; }
     // window panels
     float lit = step(hash21_(cid + seed * 97.0 + (alongX ? 0.0 : 37.0)), litFrac) * uLights;
     vec3 emCol = hash21_(cid + seed * 53.0 + 9.0) < 0.78 ? vec3(1.0, 0.76, 0.46) : (hash21_(cid + 4.0 + seed) < 0.6 ? vec3(0.85, 0.92, 1.0) : vec3(0.5, 0.65, 1.0));
@@ -181,11 +182,11 @@ void main(){
     albedo = mix(albedo, glass, wf);
     // far away: blend to the average appearance
     float avgWin = ww * wh * (mat == 4 ? 0.2 : 1.0);
-    albedo = mix(albedo, mix(albedo, glass, avgWin), aa * step(0.5, 1.0 - float(mat == 5)));
+    albedo = mix(albedo, mix(albedo, glass, avgWin), aa * step(0.5, 1.0 - float(mat >= 5)));
     if (mat == 1) { rough = mix(0.5, 0.06, wf); f0 = mix(0.04, 0.08, wf); metal = 0.0; }
     else rough = mix(rough, 0.08, wf);
     emis += emCol * lum * lit * wf * 1.4;
-    emis += emCol * litFrac * avgWin * aa * uLights * 0.22 * (0.6 + 0.8 * r2) * step(0.5, 1.0 - float(mat == 5));
+    emis += emCol * litFrac * avgWin * aa * uLights * 0.22 * (0.6 + 0.8 * r2) * step(0.5, 1.0 - float(mat >= 5));
     albedo += gcol * wf * 0.0;
     // grime near the ground, rain streaks
     albedo *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 3.0, yy));

@@ -8,6 +8,8 @@
  * Buildings sit on the world-aligned street grid defined in roads.ts, so the terrain shader's streets and the CPU agree.
  */
 import { Heightfield, newLandcover, type Landcover } from './heightfield';
+import type { Settlement } from './settlements';
+import { AIRPORT_SPECS } from './airportLayout';
 import { pcgHash21, smoothstep } from './noise';
 import { BLOCK_X, BLOCK_Z, STREET_HALF, ARTERIAL_HALF, ARTERIAL_EVERY, ROAD_PX, ROAD_PZ, ROAD_HALF, roadClass, roadWarpX, roadWarpZ } from './roads';
 
@@ -73,6 +75,7 @@ export function generateCityCell(hf: Heightfield, type: CityCellType, ci: number
   if (!far) {
     farmsteads(hf, x0, z0, cw, ch);
     bridges(hf, x0, z0, cw, ch);
+    pylonLines(hf, x0, z0, cw, ch);
   }
   const a = new Float32Array(out);
   out.length = 0;
@@ -260,4 +263,90 @@ function emitBridge(hf: Heightfield, n: number, axis: number, a: number, b: numb
     if (hg < level - 1.5) out.push(px, hg - 3, pz, rot, 2.2, level - hg + 3, half * 2 + 0.5, 0, 0.5, 5, 0, 0);
   }
   void smoothstep;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Power lines: a Prim-style network joining the settlements, lattice pylons every ~300 m and three conductors per span.
+const lineCache = new WeakMap<Heightfield, [Settlement, Settlement][]>();
+
+export function powerLineEdges(hf: Heightfield): [Settlement, Settlement][] {
+  let e = lineCache.get(hf);
+  if (e) return e;
+  e = [];
+  const nodes = hf.sites.filter((s) => s.kind >= 1);
+  if (nodes.length > 1) {
+    const inTree = [nodes.reduce((a, b) => (b.kind > a.kind ? b : a), nodes[0])];
+    const rest = nodes.filter((n) => n !== inTree[0]);
+    while (rest.length) {
+      let best: { a: Settlement; b: Settlement; d: number; bi: number } | null = null;
+      for (let bi = 0; bi < rest.length; bi++) for (const a of inTree) {
+        const d = Math.hypot(rest[bi].x - a.x, rest[bi].z - a.z);
+        if (!best || d < best.d) best = { a, b: rest[bi], d, bi };
+      }
+      if (!best) break;
+      if (best.d < 32000) e.push([best.a, best.b]);
+      inTree.push(best.b);
+      rest.splice(best.bi, 1);
+    }
+  }
+  lineCache.set(hf, e);
+  return e;
+}
+
+const PYLON_SPACING = 300;
+const PYLON_H = 40;
+
+function pylonLines(hf: Heightfield, x0: number, z0: number, cw: number, ch: number) {
+  const edges = powerLineEdges(hf);
+  const pad = 400;
+  for (const [A, B] of edges) {
+    // quick bbox reject
+    if (Math.max(A.x, B.x) < x0 - pad || Math.min(A.x, B.x) > x0 + cw + pad || Math.max(A.z, B.z) < z0 - pad || Math.min(A.z, B.z) > z0 + ch + pad) continue;
+    const dx = B.x - A.x, dz = B.z - A.z, len = Math.hypot(dx, dz);
+    const ux = dx / len, uz = dz / len;
+    const n = Math.floor(len / PYLON_SPACING);
+    const startOff = A.r * 1.05; // start outside the settlement
+    const rotLine = Math.atan2(-dz, dx);
+    const rotCross = Math.atan2(-dx, -dz);
+    let prev: { x: number; z: number; g: number } | null = null;
+    for (let k = 0; k <= n; k++) {
+      const t = k * PYLON_SPACING;
+      if (t < startOff || t > len - B.r * 1.05) { prev = null; continue; }
+      const x = A.x + ux * t, z = A.z + uz * t;
+      const ok = x >= x0 && x < x0 + cw && z >= z0 && z < z0 + ch;
+      const g = hf.heightAt(x, z);
+      let skip = g < 6 || hf.lastRiver > 0 || hf.urbanAt(x, z) > 0.05;
+      for (const ap of AIRPORT_SPECS) if (Math.hypot(x - ap.x, z - ap.z) < ap.plateauR + 800) skip = true;
+      if (skip) { prev = null; continue; }
+      if (ok) {
+        const sd = pcgHash21(k + A.id * 31, B.id * 17);
+        const f = 1.0;
+        // two stages of four legs + girts + cross arms
+        for (const [h0, h1, half] of [[0, 17, 2.7], [17, 29, 1.7], [29, 38, 0.9]] as const) {
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+            const lx = sx * half, lz = sz * half;
+            // local frame of the line: x along the line, z across
+            const wx = x + lx * Math.cos(rotLine) + lz * Math.sin(rotLine), wz = z - lx * Math.sin(rotLine) + lz * Math.cos(rotLine);
+            out.push(wx, g + h0 - 0.5, wz, rotLine, 0.45, h1 - h0 + 0.5, 0.45, 0, sd, 6, 0, 0);
+          }
+          out.push(x, g + h1 - 0.2, z, rotLine, half * 2, 0.35, half * 2, 0, sd, 6, 0, 0); // girt ring
+        }
+        out.push(x, g + 31, z, rotCross, 16, 0.5, 0.5, 0, sd, 6, 0, 0);   // lower cross arm
+        out.push(x, g + 35.5, z, rotCross, 9, 0.5, 0.5, 0, sd, 6, 0, 0);  // top arm
+        void f;
+      }
+      // conductors from the previous pylon (belongs to the cell of the current pylon)
+      if (ok && prev) {
+        const mx = (prev.x + x) / 2, mz = (prev.z + z) / 2;
+        const span = Math.hypot(x - prev.x, z - prev.z);
+        const gm = (prev.g + g) / 2;
+        for (const [off, hh] of [[-8, 31], [0, 31], [8, 31], [0, 35.5]] as const) {
+          // horizontal offset across the line
+          const ox = -uz * off, oz = ux * off;
+          out.push(mx + ox, gm + hh - 2.6, mz + oz, rotLine, span, 0.14, 0.14, 0, 0.5, 6, 0, 0);
+        }
+      }
+      prev = { x, z, g };
+    }
+  }
 }
