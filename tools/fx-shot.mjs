@@ -49,7 +49,7 @@ for (let i = 0; i < args.length; i++) {
   else only.push(args[i]);
 }
 mkdirSync('screenshots', { recursive: true });
-const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+const vite = spawn('npx', ['vite', '--config', 'tools/fx-vite.config.mjs', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let log = '';
 vite.stdout.on('data', (d) => (log += d)); vite.stderr.on('data', (d) => (log += d));
 const kill = () => { try { process.kill(-vite.pid, 'SIGKILL'); } catch {} };
