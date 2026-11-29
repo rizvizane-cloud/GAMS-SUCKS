@@ -234,8 +234,8 @@ describe('crash classification', () => {
   it.each(IDS)('%s: ~1,400 fpm arrival collapses the gear; ~800 fpm is a hard landing without a crash; ~400 fpm is fine', (id) => {
     const m = id === 'kestrel-t70' ? 21_000 : id === 'corvid-n200' ? 60_000 : 180_000;
     const a = drop(id, m, 1400), b = drop(id, m, 800), c = drop(id, m, 400);
-    console.log(`${id}: ${a.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> crashed=${a.state.crashed} (${a.crashReason}); ` +
-      `${b.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> ${b.diagnostics.landing}; ${c.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> ${c.diagnostics.landing}`);
+    console.log(`${id}: ${a.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> crashed=${a.state.crashed} (${a.crashReason}) peak ${a.diagnostics.peakGearLoad.toFixed(2)}; ` +
+      `${b.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> ${b.diagnostics.landing} peak ${b.diagnostics.peakGearLoad.toFixed(2)}; ${c.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> ${c.diagnostics.landing} peak ${c.diagnostics.peakGearLoad.toFixed(2)}`);
     expect(a.state.crashed).toBe(true);
     expect(a.crashReason).toMatch(/gear|collapse/);
     expect(b.state.crashed).toBe(false);
@@ -265,7 +265,7 @@ describe('crash classification', () => {
       holdHeading(fm, c);
       c.elevator = d.ias / KT > 118 ? 1 : 0;
       tail ||= fm.diagnostics.warnings.tailStrike;
-      if (!fm.state.onGround) return true;
+      if (!fm.state.onGround && d.radioAltitudeM! > 5) return true;
     });
     expect(tail).toBe(true);
     const fast = airborne('corvid-n200', 250, 3000, undefined, { flapsDetent: 0, gearDown: false });

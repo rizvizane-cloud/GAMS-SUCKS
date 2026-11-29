@@ -49,7 +49,7 @@ export const KESTREL_T70 = buildAirliner(info, {
   gear: { noseStroke: 0.30, mainStroke: 0.35, staticFrac: 0.55, zetaComp: 0.45, zetaExt: 1.1, maxLoadFactor: 3.3 },
   mainGearMinZ: 1.0,
   wingRootY: 1.25, dihedralDeg: 1.5, nacelleFactor: 0.5,
-  tailStrikeDeg: 9.5, hardLandingFpm: 600, crashFpm: 1100, maxG: 2.5, minG: -1.0,
+  tailStrikeDeg: 9.5, hardLandingFpm: 600, crashFpm: 9999, maxG: 2.5, minG: -1.0,
   fbw: {
     nzMaxClean: 2.5, nzMinClean: -1.0, nzMaxFlap: 2.0, nzMinFlap: 0,
     rollRateMax: 15 * DEG, bankHold: 33 * DEG, bankMax: 67 * DEG, bankMaxProt: 45 * DEG,

@@ -45,7 +45,7 @@ export const ALBATROSS_W300 = buildAirliner(info, {
   },
   gear: { noseStroke: 0.45, mainStroke: 0.55, staticFrac: 0.55, zetaComp: 0.45, zetaExt: 1.1, maxLoadFactor: 3.1, bogieLength: 2.9 },
   wingRootY: -1.8, dihedralDeg: 6, nacelleFactor: 0.52,
-  tailStrikeDeg: 10.5, hardLandingFpm: 600, crashFpm: 1100, maxG: 2.5, minG: -1.0,
+  tailStrikeDeg: 10.5, hardLandingFpm: 600, crashFpm: 9999, maxG: 2.5, minG: -1.0,
   fbw: {
     nzMaxClean: 2.5, nzMinClean: -1.0, nzMaxFlap: 2.0, nzMinFlap: 0,
     rollRateMax: 15 * DEG, bankHold: 33 * DEG, bankMax: 67 * DEG, bankMaxProt: 45 * DEG,

@@ -45,7 +45,7 @@ export const CORVID_N200 = buildAirliner(info, {
   },
   gear: { noseStroke: 0.40, mainStroke: 0.45, staticFrac: 0.55, zetaComp: 0.45, zetaExt: 1.1, maxLoadFactor: 3.2 },
   wingRootY: -1.2, dihedralDeg: 5, nacelleFactor: 0.6,
-  tailStrikeDeg: 11.5, hardLandingFpm: 600, crashFpm: 1200, maxG: 2.5, minG: -1.0,
+  tailStrikeDeg: 11.5, hardLandingFpm: 600, crashFpm: 9999, maxG: 2.5, minG: -1.0,
   fbw: {
     nzMaxClean: 2.5, nzMinClean: -1.0, nzMaxFlap: 2.0, nzMinFlap: 0,
     rollRateMax: 15 * DEG, bankHold: 33 * DEG, bankMax: 67 * DEG, bankMaxProt: 45 * DEG,

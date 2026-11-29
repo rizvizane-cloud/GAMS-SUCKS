@@ -268,6 +268,11 @@ export class PostPipeline {
 
     // projection bookkeeping (unjittered) + sub-pixel jitter
     camera.updateMatrixWorld();
+    if (this.reversed && (camera as unknown as { _reversedDepth: boolean })._reversedDepth !== true) {
+      // three switches the camera to its reversed projection lazily on the first draw: do it now so the snapshot below is the real one
+      (camera as unknown as { _reversedDepth: boolean })._reversedDepth = true;
+      (camera as PerspectiveCamera).updateProjectionMatrix();
+    }
     this.P0.copy(camera.projectionMatrix);
     const pe = this.P0.elements;
     this.depthInfo.set(pe[10], pe[14], this.reversed ? 1 : this.logDepth ? 2 : 0, Math.log2((isPersp ? pc.far : 4e5) + 1));
@@ -283,7 +288,7 @@ export class PostPipeline {
     R.setRenderTarget(this.sceneRT);
     R.clear();
     R.render(scene, camera);
-    if (useTaa) { camera.projectionMatrix.copy(this.P0); }
+    if (useTaa) { const e = camera.projectionMatrix.elements; e[8] -= jx * 2 / W; e[9] -= jy * 2 / H; }
 
     // reprojection matrix: current view space -> previous clip space, computed in double precision
     camera.matrixWorld.decompose(this.tmpV, this.tmpQ, this.tmpS);

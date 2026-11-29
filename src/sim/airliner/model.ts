@@ -60,6 +60,8 @@ export interface AirlinerDiag {
   protAlpha: boolean; protBank: boolean; protSpeed: boolean;
   thrustN: number; fuelFlowKgH: number;
   lastTouchdownFpm: number; landing: 'none' | 'normal' | 'firm' | 'hard' | 'crash';
+  /** peak gear-leg load during the last touchdown, as a multiple of the leg's static load at MTOW */
+  peakGearLoad: number;
   warnings: AirlinerWarnings;
 }
 
@@ -69,7 +71,7 @@ function makeDiag(): AirlinerDiag {
     sfX: 0, sfY: 0, sfZ: 0, wowNose: false, wowMain: 0, gearLoad: [0, 0, 0], gearDefl: [0, 0, 0],
     de: 0, ih: 0, da: 0, dr: 0, spoiler: 0, rollSpoiler: 0, steer: 0, brake: 0, law: 'ground', lawBlend: 0,
     autobrakeActive: false, groundSpoilers: false, alphaFloor: false, protAlpha: false, protBank: false, protSpeed: false,
-    thrustN: 0, fuelFlowKgH: 0, lastTouchdownFpm: 0, landing: 'none',
+    thrustN: 0, fuelFlowKgH: 0, lastTouchdownFpm: 0, landing: 'none', peakGearLoad: 0,
     warnings: { overspeed: false, overG: false, flapOverspeed: false, gearOverspeed: false, stall: false, tailStrike: false, bellyScrape: false, hardLanding: false, engineFire: false, buffet: false },
   };
 }
@@ -700,14 +702,16 @@ export class AirlinerFlightModel implements FlightModel {
       const gam = vTot > 1 ? Math.asin(clamp(y[4] / vTot, -1, 1)) : theta;
       const dnz = nz - Math.cos(gam) / Math.cos(phiC);
       let cmd = se >= 0 ? se * (nzMax - 1) : se * (1 - nzMin);
-      if (overspeed && cmd < 0) cmd *= 0.3;
+      // high-speed protection: nose-down authority fades above VMO/MMO, nose-up demand beyond
+      const over = Math.max(ias - D.info.vmo, (d.mach - mmo) * 600);
+      if (cmd < 0 && over > 0) cmd *= clamp(1 - over / 8, 0, 1);
       let protA = false;
       if (d.alpha > aProt - 3 * DEG * msc) {
         const aCmd = aProt + Math.max(0, se) * (aMax - aProt);
         const cmdA = 0.35 * ((aCmd - d.alpha - 2.5 * this.alphaDot) / DEG) - 0.1 * (q / DEG);
         if (cmdA < cmd) { cmd = cmdA; protA = true; }
       }
-      if (overspeed) cmd = Math.max(cmd, 0.08 * Math.max(ias - vmoLim, (d.mach - mmo - 0.01) * 600));
+      if (over > 2) cmd = Math.max(cmd, 0.06 * (over - 2));
       cmd = Math.min(cmd, 0.08 * ((30 * DEG - theta) / DEG));
       cmd = Math.max(cmd, 0.08 * ((-15 * DEG - theta) / DEG));
       cmd = clamp(cmd, nzMin - 1, nzMax - 1);
@@ -1027,7 +1031,7 @@ export class AirlinerFlightModel implements FlightModel {
     // touchdown classification at the first main-gear contact after being airborne
     if (gt.wowMain > 0 && this.wasAirborne) {
       const fpm = sink / FPM;
-      d.lastTouchdownFpm = fpm;
+      d.lastTouchdownFpm = fpm; d.peakGearLoad = 0;
       d.landing = fpm < 360 ? 'normal' : fpm < D.hardLandingFpm ? 'firm' : 'hard';
       d.warnings.hardLanding = fpm >= D.hardLandingFpm;
       this.wasAirborne = false;
@@ -1037,6 +1041,7 @@ export class AirlinerFlightModel implements FlightModel {
     if (this.ctl.gearLocked) {
       for (let i = 0; i < D.gear.length; i++) {
         const leg = D.gear[i];
+        d.peakGearLoad = Math.max(d.peakGearLoad, gt.load[i] / leg.staticLoadMtow);
         if (gt.load[i] > leg.maxLoad || gt.defl[i] > leg.stroke + 0.12) {
           d.landing = 'crash';
           this.crash(`${leg.id} gear collapsed (load ${(gt.load[i] / leg.staticLoadMtow).toFixed(1)}x static)`);
