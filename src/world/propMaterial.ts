@@ -10,7 +10,6 @@ import type { WorldUniforms } from './uniforms';
 
 const vert = /* glsl */ `
 attribute vec3 color;
-attribute vec2 uv;
 attribute vec3 aTan;
 attribute float aMatId;
 varying vec3 vWorldPos;
@@ -82,8 +81,9 @@ void main(){
     rough = 0.9;
   } else if (id == 1) {                // corrugated metal
     float ph = uv.x * 34.9;            // ~0.18 m pitch
-    float rib = sin(ph);
-    N = normalize(N + T * (0.55 * cos(ph)) );
+    float aaR = 1.0 - smoothstep(1.2, 3.5, fwidth(ph));
+    float rib = sin(ph) * aaR;
+    N = normalize(N + T * (0.55 * cos(ph) * aaR));
     albedo *= (0.8 + 0.22 * rib) * (0.9 + 0.2 * n1) * grime;
     rough = 0.42; f0 = 0.05; metal = 0.55;
   } else if (id == 2) {                // glass
@@ -99,9 +99,10 @@ void main(){
   } else if (id == 5) {                // hangar door: vertical panels with seams
     float fx = fract(uv.x / 4.0);
     float edge = min(fx, 1.0 - fx);
-    albedo *= (0.8 + 0.12 * sin(uv.x * 34.9)) * grime;
+    float aaD = 1.0 - smoothstep(1.2, 3.5, fwidth(uv.x * 34.9));
+    albedo *= (0.8 + 0.12 * sin(uv.x * 34.9) * aaD) * grime;
     albedo *= 0.65 + 0.35 * smoothstep(0.0, 0.03, edge);
-    N = normalize(N + T * (0.4 * cos(uv.x * 34.9)));
+    N = normalize(N + T * (0.4 * cos(uv.x * 34.9) * aaD));
     rough = 0.5; metal = 0.4;
   } else if (id == 6) {                // window facade (ribbon windows) on plaster
     vec2 cell = vec2(uv.x / 3.2, uv.y / 3.0);

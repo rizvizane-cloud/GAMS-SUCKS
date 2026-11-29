@@ -143,9 +143,9 @@ void main(){
   }
   vCol = col;
   vI = uIntensity * facing;
-  float px = aSize * uScale / max(dist, 1.0);
-  gl_PointSize = clamp(px, 2.5, 70.0);
-  vI *= clamp(px / 2.5, 0.0, 1.0);   // fade out when sub-pixel instead of shrinking forever
+  float px = aSize * 2.2 * uScale / max(dist, 1.0);
+  gl_PointSize = clamp(px, 3.5, 80.0);
+  vI *= clamp(px / 3.5, 0.0, 1.0);   // fade out when sub-pixel instead of shrinking forever
   #include <fog_vertex>
   #include <logdepthbuf_vertex>
 }
@@ -162,7 +162,7 @@ void main(){
   if (d2 > 1.0) discard;
   float core = exp(-d2 * 7.0);
   float halo = exp(-d2 * 2.2) * 0.35;
-  vec3 c = vCol * (core * 2.5 + halo) * vI;
+  vec3 c = vCol * (core * 4.0 + halo * 1.5) * vI;
   float fogF = 0.0;
   #ifdef USE_FOG
     #ifdef FOG_EXP2

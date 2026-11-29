@@ -125,12 +125,13 @@ void main(){
     crest += wv.w * s * fade;
   }
   // capillary ripples from noise (animated, scrolled in different directions)
-  float rf = 1.0 - smoothstep(100.0, 1600.0, dist);
+  float rf = 1.0 - smoothstep(25.0, 260.0, dist);
+  float rf2 = 1.0 - smoothstep(8.0, 70.0, dist);
   vec2 rp = P.xz;
   vec4 r1 = noised3(vec3(rp * 0.55 + vec2(uTime * 0.35, uTime * 0.2), uTime * 0.25));
   vec4 r2 = noised3(vec3(rp * 1.7 - vec2(uTime * 0.5, -uTime * 0.3), uTime * 0.4 + 7.0));
-  dydx += (r1.y * 0.05 + r2.y * 0.02) * rf * calm;
-  dydz += (r1.w * 0.05 + r2.w * 0.02) * rf * calm;
+  dydx += (r1.y * 0.05 * rf + r2.y * 0.02 * rf2) * calm;
+  dydz += (r1.w * 0.05 * rf + r2.w * 0.02 * rf2) * calm;
   vec3 N = normalize(vec3(-dydx, 1.0 - pinch * 0.25, -dydz));
   // flatten the normal in the far distance to hide shimmering
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), smoothstep(6000.0, 40000.0, dist) * 0.8));
@@ -171,7 +172,7 @@ void main(){
 
   // --- foam: shoreline waves + whitecaps
   float foamN = noise2_(P.xz * 0.9 + vec2(uTime * 0.12, 0.0)) * 0.6 + noise2_(P.xz * 3.1 - vec2(0.0, uTime * 0.2)) * 0.4;
-  float shoreW = 1.0 - smoothstep(0.0, 2.4, depth);
+  float shoreW = 1.0 - smoothstep(0.0, 1.3, depth);
   float surge = 0.5 + 0.5 * sin(depth * 2.6 - uTime * 1.1 + foamN * 4.0);
   float foam = shoreW * smoothstep(0.35, 0.8, foamN + 0.55 * surge * shoreW);
   foam += (1.0 - smoothstep(0.0, 0.35, depth)) * 0.8;

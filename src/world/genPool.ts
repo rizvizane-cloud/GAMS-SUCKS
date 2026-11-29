@@ -18,7 +18,7 @@ interface Pending {
 export class GenPool {
   private workers: Worker[] = [];
   private inflight = 0;
-  private perWorker = 2;
+  private perWorker = 3;
   private nextId = 1;
   private pending = new Map<number, Pending>();
   private local: Pending[] = [];

@@ -5,6 +5,7 @@ import { createTerrainProvider, createWorld } from '../src/world';
 const q = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (q.has(k) ? parseFloat(q.get(k)!) : d);
 const W = num('w', 1280), H = num('h', 720);
+let lastFrameMs = 0;
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1);
@@ -54,13 +55,15 @@ function frame() {
   const now = performance.now();
   const dt = Math.min(0.1, (now - lastT) / 1000);
   lastT = now;
+  const f0 = performance.now();
   world.update(camera, dt, sunDir);
   sky.position.copy(camera.position);
   renderer.render(scene, camera);
   frames++;
+  lastFrameMs = performance.now() - f0;
   const st = (world as any).stats?.();
-  (window as any).__stats = st;
-  if (st && st.settled && frames > 5) (window as any).__ready = true;
+  (window as any).__stats = st && { ...st, frames, frameMs: Math.round(lastFrameMs), calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+  if (st && st.settled && st.vegPending === 0 && frames > 10) (window as any).__ready = true;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

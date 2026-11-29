@@ -38,7 +38,7 @@ function trunk(r0: number, r1: number, h: number, col: RGB): THREE.BufferGeometr
 }
 
 export function buildConifer(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [trunk(0.03, 0.018, 0.3, [0.16, 0.1, 0.06])];
+  const parts: THREE.BufferGeometry[] = [trunk(0.03, 0.018, 0.3, [0.07, 0.045, 0.03])];
   const tiers = 5;
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
@@ -67,7 +67,7 @@ export function buildConifer(): THREE.BufferGeometry {
     colorize(g, (_x, y, _z) => {
       const k = (y - y0) / h; // 0 at the rim, 1 at the tip
       const shade = 0.55 + 0.45 * k + 0.1 * t;
-      return [0.035 * shade * 1.0, 0.085 * shade, 0.04 * shade];
+      return [0.022 * shade, 0.058 * shade, 0.028 * shade];
     });
     parts.push(g);
   }
@@ -75,7 +75,7 @@ export function buildConifer(): THREE.BufferGeometry {
 }
 
 export function buildBroadleaf(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [trunk(0.045, 0.025, 0.55, [0.2, 0.15, 0.1])];
+  const parts: THREE.BufferGeometry[] = [trunk(0.045, 0.025, 0.55, [0.085, 0.06, 0.04])];
   const blobs: [number, number, number, number][] = [
     [0, 0.66, 0, 0.3], [0.17, 0.52, 0.08, 0.22], [-0.15, 0.78, -0.07, 0.22], [0.02, 0.5, -0.17, 0.19], [-0.12, 0.55, 0.14, 0.2],
   ];
@@ -101,7 +101,7 @@ export function buildBroadleaf(): THREE.BufferGeometry {
       const k = Math.max(0, Math.min(1, (y - 0.3) / 0.75));
       const hv = hash01(Math.round(x * 523) + bi, Math.round(z * 541), Math.round(y * 557));
       const s = 0.5 + 0.6 * k;
-      return [(0.06 + 0.04 * hv) * s, (0.13 + 0.05 * hv) * s, (0.03 + 0.02 * hv) * s];
+      return [(0.04 + 0.035 * hv) * s, (0.09 + 0.045 * hv) * s, (0.02 + 0.015 * hv) * s];
     });
     parts.push(g);
   });
@@ -123,7 +123,7 @@ export function buildShrub(): THREE.BufferGeometry {
     colorize(g, (x, y, z) => {
       const hv = hash01(Math.round(x * 401), Math.round(z * 409), bi);
       const s = 0.55 + 0.7 * Math.min(1, y / 0.7);
-      return [(0.07 + 0.05 * hv) * s, (0.11 + 0.05 * hv) * s, (0.03) * s];
+      return [(0.045 + 0.035 * hv) * s, (0.075 + 0.035 * hv) * s, (0.02) * s];
     });
     parts.push(g);
   });

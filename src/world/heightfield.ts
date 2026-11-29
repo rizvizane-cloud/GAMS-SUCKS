@@ -97,9 +97,9 @@ export class Heightfield {
     const mm = smoothstep(0.02, 0.5, mraw) * smoothstep(0.3, 0.75, C) * smoothstep(9500, 17000, rE);
     let rg = 0;
     if (mm > 0.0005) {
-      rg = this.nR.ridged(wx / 10500, wz / 10500, 7, 2.03, 0.5, 2.0);
+      rg = this.nR.ridged(wx / 8600, wz / 8600, 7, 2.03, 0.5, 2.0);
       const peaks = Math.pow(clamp(rg * 1.15, 0, 1.2), 1.35);
-      h += mm * (240 + 1980 * peaks);
+      h += mm * (240 + 1980 * peaks + 140 * peaks * this.nD.fbmEroded(wx / 700, wz / 700, 4, 1.0));
     }
     // coast: land fades to sea level; sea floor deepens offshore
     h = h * cf + 150 * Math.min(C, 0);
@@ -126,7 +126,7 @@ export class Heightfield {
     // small scale detail (adds roughness at 2-40 m wavelengths; stronger on mountains)
     const detAmp = 2.2 + 22 * mm * Math.min(1, rg * 1.6);
     const det = this.nD.fbm(x / 95, z / 95, 3) * detAmp + this.nD.gradient(x / 14 + 3.3, z / 14 - 5.1) * 0.55;
-    h += det * smoothstep(-6, 8, h);
+    h += det * smoothstep(0.5, 9, h);
     return h;
   }
 
@@ -162,7 +162,7 @@ export class Heightfield {
   forestAt(x: number, z: number, h: number, ny: number): number {
     if (h < 3 || ny < 0.74 || h > 1700) return 0;
     const r = Math.sqrt(x * x + z * z);
-    if (r < 750) return 0;
+    if (r < 900) return 0;
     const fN = this.nF.fbm(x / 800 + 4.0, z / 800 - 7.0, 3);
     const fBig = this.nF.gradient(x / 4200 + 9.0, z / 4200 + 1.0);
     const fm = smoothstep(0.15, 0.5, fN + 0.35 * fBig);
@@ -171,7 +171,8 @@ export class Heightfield {
     const slopeOk = smoothstep(0.78, 0.9, ny);
     const altOk = 1 - smoothstep(1300, 1700, h);
     const dry = 1 - smoothstep(0.35, 0.7, rockish);
-    const away = smoothstep(750, 1600, r) * smoothstep(0, 90, pavementSDF(x, z));
+    
+    const away = smoothstep(900, 2600, r) * smoothstep(0, 90, pavementSDF(x, z));
     const landOk = smoothstep(3.0, 9.0, h);
     return fm * slopeOk * altOk * dry * away * landOk * (0.55 + 0.45 * smoothstep(2500, 5000, r));
   }
@@ -180,14 +181,14 @@ export class Heightfield {
   farmAt(x: number, z: number, h: number, ny: number, forest: number): number {
     if (ny < 0.93 || h < 5 || h > 650) return 0;
     const r = Math.sqrt(x * x + z * z);
-    if (r < 1100) return 0;
+    if (r < 700) return 0;
     const farmN = this.nF.fbm(x / 2600 - 6.0, z / 2600 + 2.0, 2);
     const f =
       smoothstep(-0.05, 0.25, farmN) *
       smoothstep(0.93, 0.985, ny) *
       (1 - smoothstep(350, 650, h)) *
       smoothstep(5.0, 25.0, h) *
-      smoothstep(1100, 1700, r) *
+      smoothstep(700, 1500, r) *
       (1 - smoothstep(0.25, 0.6, forest));
     return f * (1 - smoothstep(14000, 26000, r) * 0.5);
   }
@@ -212,7 +213,7 @@ export class Heightfield {
     const snowLine = 1620 + 260 * big;
     let snow = smoothstep(snowLine - 110, snowLine + 140, hn + 40 * nb) * smoothstep(0.5, 0.78, ny + 0.12 * pn);
     // rock: steep slopes + high alpine zone
-    const rockSlope = 1 - smoothstep(0.66, 0.86, ny + 0.07 * pn);
+    const rockSlope = 1 - smoothstep(0.72, 0.9, ny + 0.07 * pn);
     const rockAlt = 0.75 * smoothstep(1250, 1950, hn);
     let rock = Math.max(rockSlope, rockAlt);
     // dirt: patches, mid slopes, beaches, dry river beds

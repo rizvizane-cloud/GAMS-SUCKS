@@ -49,7 +49,7 @@ export function pavementSDF(x: number, z: number): number {
     // outside the bounding box of the airfield: distance to the box is a valid lower bound
     const dx = Math.max(-60 - x, 0, x - 260);
     const dz = Math.max(-800 - z, 0, z - 800);
-    return Math.sqrt(dx * dx + dz * dz);
+    return Math.sqrt(dx * dx + dz * dz) + 45;
   }
   let d = 1e9;
   for (let i = 0; i < PAVEMENT_BOXES.length; i++) {
@@ -76,7 +76,7 @@ export function airportSdfGlsl(): string {
 float sminA(float a, float b, float k){ float h = clamp(0.5+0.5*(b-a)/k,0.0,1.0); return mix(b,a,h) - k*h*(1.0-h); }
 float airportSDF(vec2 p){
   vec2 q = max(vec2(-60.0 - p.x, p.x - 260.0), 0.0);
-  if (q.x > 0.0 || q.y > 0.0 || abs(p.y) > 800.0) { return length(vec2(max(q.x,q.y), max(abs(p.y)-800.0,0.0))); }
+  if (q.x > 0.0 || q.y > 0.0 || abs(p.y) > 800.0) { return length(vec2(max(q.x,q.y), max(abs(p.y)-800.0,0.0))) + 45.0; }
   float d = 1e9;
 `;
   PAVEMENT_BOXES.forEach((b, i) => {

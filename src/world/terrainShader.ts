@@ -104,13 +104,15 @@ void airfield_(vec2 p, float pw, inout Surf s, out float pave, out float shoulde
   float g3 = fbm2_(p * 0.06, 3);
   vec3 asphalt = mix(vec3(0.036, 0.037, 0.040), vec3(0.075, 0.075, 0.078), g3 * 0.8 + 0.1);
   asphalt *= 0.82 + 0.3 * g1 + 0.2 * g2;
+  float camD = length(p - cameraPosition.xz);
+  if (camD < 80.0) asphalt *= 1.0 + (1.0 - smoothstep(5.0, 80.0, camD)) * (0.5 * (noise2_(p * 47.0) - 0.5) + 0.35 * (noise2_(p * 131.0) - 0.5));
   // repair patches (rectangular, lighter/darker)
   vec2 cell = floor(p / vec2(11.0, 37.0));
   float ph = hash21_(cell);
   if (ph > 0.86) asphalt *= 0.78 + 0.5 * hash21_(cell + 3.0);
   // hairline cracks
-  float cr = abs(noise2_(p * 0.9 + 4.0) - 0.5);
-  asphalt *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.012, cr));
+  float cr = abs(noise2_(p * 1.9 + 4.0) - 0.5);
+  asphalt *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.006, cr)) * (1.0 - smoothstep(10.0, 60.0, length(p - cameraPosition.xz)));
   // runway-local coords
   float u = p.x;
   float v = p.y;
@@ -234,58 +236,80 @@ void main(){
 
   // --- per material albedo
   // grass
-  vec3 gA = vec3(0.045, 0.090, 0.020);
-  vec3 gB = vec3(0.120, 0.170, 0.038);
-  vec3 gDry = vec3(0.215, 0.175, 0.070);
-  vec3 grass = mix(gA, gB, nM.x);
-  grass = mix(grass, gDry, smoothstep(0.52, 0.88, nL.x * 0.7 + nX.x * 0.4) * 0.65);
+  vec3 gA = vec3(0.028, 0.058, 0.012);
+  vec3 gB = vec3(0.082, 0.120, 0.026);
+  vec3 gDry = vec3(0.170, 0.138, 0.054);
+  vec3 grass = mix(gA, gB, smoothstep(0.25, 0.75, nM.x * 0.65 + nL.x * 0.5));
+  grass = mix(grass, gDry, smoothstep(0.5, 0.85, nL.x * 0.6 + nX.x * 0.5) * 0.75);
+  grass *= 0.8 + 0.4 * nX.x;
   grass = mix(grass, vec3(0.11, 0.115, 0.055), smoothstep(600.0, 1500.0, h) * 0.7);
-  grass *= 0.72 + 0.55 * nS.x;
-  grass *= mix(1.0, 0.7 + 0.6 * nG.x, fineW);
+  grass *= 0.66 + 0.7 * nS.x;
+  grass *= mix(1.0, 0.5 + 0.95 * nG.x, fineW);
+  float blade = 1.0 - smoothstep(3.0, 70.0, dist);
+  if (blade > 0.0) grass *= mix(1.0, 0.6 + 0.8 * noise3_(P * vec3(11.0, 5.0, 11.0)), blade * 0.8);
   // forest / canopy tint (terrain under distant forest shows a dark mottled canopy)
   float forest = vEnv.z;
   if (forest > 0.01) {
     float crown = noise2_(P.xz * 0.28) * 0.6 + noise2_(P.xz * 0.9) * 0.4;
-    vec3 can = mix(vec3(0.020, 0.045, 0.016), vec3(0.050, 0.085, 0.030), crown);
+    float crown2 = noise2_(P.xz * 0.05);
+    vec3 can = mix(vec3(0.018, 0.040, 0.014), vec3(0.046, 0.080, 0.028), mix(crown, crown2, 0.4));
     float conif = smoothstep(500.0, 1100.0, h);
-    can = mix(can, vec3(0.016, 0.034, 0.020) * (0.7 + 0.6 * crown), conif);
-    float cw = smoothstep(0.05, 0.6, forest) * mix(0.55, 0.9, midW);
-    grass = mix(grass, can, cw);
+    can = mix(can, vec3(0.014, 0.030, 0.018) * (0.7 + 0.6 * crown), conif);
+    // near the ground the canopy is the instanced trees; the floor is dark leaf litter with grass patches
+    vec3 floorC = mix(vec3(0.026, 0.040, 0.013), vec3(0.060, 0.044, 0.024), nS.x);
+    floorC = mix(floorC, vec3(0.03, 0.055, 0.016), smoothstep(0.55, 0.8, nM.x));
+    floorC *= 0.6 + 0.8 * nG.x * fineW + 0.5 * (1.0 - fineW);
+    vec3 forestCol = mix(can, floorC, 1.0 - smoothstep(350.0, 1200.0, dist));
+    float cw = smoothstep(0.05, 0.6, forest) * mix(0.8, 0.95, midW);
+    grass = mix(grass, forestCol, cw);
   }
-  // farmland patchwork
+  // farmland patchwork: irregular Voronoi fields, subtle colours, hedgerows, crop rows
   float farm = vEnv.w;
   if (farm > 0.02) {
-    vec2 q = mat2(0.92, -0.39, 0.39, 0.92) * P.xz;
-    q += 60.0 * vec2(noise2_(P.xz * 0.003), noise2_(P.xz * 0.003 + 9.0));
-    vec2 fq = q / vec2(150.0, 105.0);
-    vec2 fid = floor(fq);
-    vec2 ff = fract(fq);
-    float fh = hash21_(fid);
-    float fh2 = hash21_(fid + 17.0);
+    vec2 q = P.xz + 140.0 * vec2(noise2_(P.xz * 0.0021), noise2_(P.xz * 0.0021 + 9.0)) + 35.0 * vec2(noise2_(P.xz * 0.011), noise2_(P.xz * 0.011 + 4.0));
+    vec2 fq = q / 300.0;
+    vec2 fip = floor(fq);
+    vec2 ffp = fq - fip;
+    float d1 = 9.0, d2 = 9.0;
+    vec2 bestId = fip;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 g = vec2(float(i), float(j));
+      vec2 o = hash22_(fip + g);
+      vec2 r = g + 0.1 + o * 0.8 - ffp;
+      float dd = dot(r, r);
+      if (dd < d1) { d2 = d1; d1 = dd; bestId = fip + g; } else if (dd < d2) { d2 = dd; }
+    }
+    float borderM = (sqrt(d2) - sqrt(d1)) * 0.5 * 300.0;
+    float fh = hash21_(bestId);
+    float fh2 = hash21_(bestId + 17.0);
+    float fh3 = hash21_(bestId + 53.0);
     vec3 crop;
-    if (fh < 0.22) crop = vec3(0.26, 0.20, 0.075);        // ripe
-    else if (fh < 0.45) crop = vec3(0.075, 0.150, 0.035); // young crop
-    else if (fh < 0.60) crop = vec3(0.135, 0.085, 0.050); // ploughed
-    else if (fh < 0.80) crop = vec3(0.095, 0.145, 0.040); // meadow
-    else crop = vec3(0.19, 0.165, 0.075);                // stubble
+    if (fh < 0.18) crop = vec3(0.150, 0.118, 0.050);        // ripe grain
+    else if (fh < 0.42) crop = vec3(0.050, 0.100, 0.024);   // young crop
+    else if (fh < 0.55) crop = vec3(0.085, 0.058, 0.036);   // ploughed
+    else if (fh < 0.82) crop = vec3(0.060, 0.098, 0.028);   // meadow
+    else crop = vec3(0.125, 0.108, 0.054);                  // stubble
+    crop *= 0.88 + 0.24 * fh3;
     float ang = fh2 * 3.14159;
     float rows = sin(dot(P.xz, vec2(cos(ang), sin(ang))) * 8.4);
-    float rowAmp = (1.0 - smoothstep(60.0, 320.0, dist)) * (fh > 0.45 && fh < 0.6 ? 0.5 : 0.22);
+    float isPlough = (fh > 0.42 && fh < 0.55) ? 1.0 : 0.0;
+    float rowAmp = (1.0 - smoothstep(40.0, 260.0, dist)) * mix(0.16, 0.45, isPlough);
     crop *= 1.0 + rowAmp * rows;
-    crop *= 0.85 + 0.3 * nM.x;
-    // hedge lines at the borders
-    vec2 edge = min(ff, 1.0 - ff) * vec2(150.0, 105.0);
-    float hedge = 1.0 - smoothstep(0.8, 2.6, min(edge.x, edge.y));
-    crop = mix(crop, vec3(0.025, 0.050, 0.018) * (0.7 + 0.6 * nS.x), hedge * 0.85);
+    crop *= 0.8 + 0.4 * nM.x;
+    crop *= mix(1.0, 0.65 + 0.7 * nG.x, fineW * 0.8);
+    float hedge = 1.0 - smoothstep(0.6, 2.6, borderM);
+    crop = mix(crop, vec3(0.020, 0.042, 0.015) * (0.7 + 0.6 * nS.x), hedge * 0.9);
     grass = mix(grass, crop, smoothstep(0.1, 0.5, farm));
   }
   // airfield: mown grass
-  float af = 1.0 - smoothstep(550.0, 1500.0, length(P.xz - vec2(40.0, 0.0)));
+  float af = 1.0 - smoothstep(220.0, 650.0, length(max(abs(P.xz - vec2(60.0, 0.0)) - vec2(60.0, 690.0), 0.0)));
   if (af > 0.0) {
+    float mowFade = 1.0 - smoothstep(120.0, 700.0, dist);
     float mow = 0.5 + 0.5 * sin(P.z * 0.52 + 2.0 * noise2_(P.xz * 0.01));
-    vec3 lawn = mix(vec3(0.060, 0.115, 0.026), vec3(0.085, 0.145, 0.034), mow);
-    lawn *= 0.85 + 0.3 * nS.x;
-    grass = mix(grass, lawn, af * 0.85);
+    vec3 lawn = mix(vec3(0.036, 0.062, 0.016), vec3(0.052, 0.082, 0.021), mix(0.5, mow, mowFade));
+    lawn *= 0.8 + 0.4 * nS.x;
+    lawn *= mix(1.0, 0.5 + 0.95 * nG.x, fineW);
+    grass = mix(grass, lawn, af * 0.8);
   }
 
   // dirt / sand
@@ -308,7 +332,7 @@ void main(){
   rock = mix(rock, vec3(0.10, 0.12, 0.05), smoothstep(0.6, 0.8, nM.x) * (1.0 - smoothstep(1200.0, 1700.0, h)) * 0.35);
 
   // snow
-  vec3 snow = mix(vec3(0.80, 0.84, 0.90), vec3(0.93, 0.95, 0.98), nS.x);
+  vec3 snow = mix(vec3(0.60, 0.63, 0.69), vec3(0.76, 0.78, 0.82), nS.x);
 
   vec3 albedo = grass * bw.x + dirt * bw.y + rock * bw.z + snow * bw.w;
   float rough = 0.88 * bw.x + 0.93 * bw.y + 0.86 * bw.z + 0.55 * bw.w;
@@ -331,6 +355,10 @@ void main(){
     rough = mix(rough, 0.3, wet);
     vec3 seabed = mix(vec3(0.30, 0.27, 0.20), vec3(0.08, 0.10, 0.10), smoothstep(0.0, 25.0, -h));
     albedo = mix(albedo, seabed * (0.7 + 0.6 * nM.x), (1.0 - smoothstep(-1.0, 0.0, h)));
+    float uw = 1.0 - smoothstep(-0.6, 0.0, h);
+    albedo *= mix(vec3(1.0), vec3(0.55, 0.85, 0.9) * exp(-max(-h, 0.0) * 0.06), uw);
+    rough = mix(rough, 0.95, uw);
+    f0 = mix(f0, 0.0, uw);
   }
 
   Surf s;
