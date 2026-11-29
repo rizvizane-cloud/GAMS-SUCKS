@@ -282,9 +282,9 @@ export function buildCabin(id: AirlinerId, L: InteriorLighting, M: CabinMats): C
     b.chamfer(w, 0.10, prem ? 0.54 : 0.46, 0.035, cloth, { pos: [0, 0.40, prem ? -0.03 : 0] });
     b.chamfer(w, prem ? 0.62 : 0.52, 0.10, 0.04, cloth, { pos: [0, prem ? 0.77 : 0.73, 0.24], rot: [0.10, 0, 0] });
     b.chamfer(prem ? 0.38 : 0.30, 0.17, 0.075, 0.03, prem ? 0xd8c4b8 : COL.seatHead, { pos: [0, prem ? 1.17 : 1.07, 0.275], rot: [0.12, 0, 0] });
-    if (prem) for (const e of [-1, 1]) b.chamfer(0.06, 0.15, 0.10, 0.025, cloth, { pos: [e * 0.19, 1.12, 0.25], rot: [0.12, 0, 0] });
+    if (prem) for (const e of [-1, 1]) b.box(0.06, 0.15, 0.10, cloth, { pos: [e * 0.19, 1.12, 0.25], rot: [0.12, 0, 0] });
     for (const e of [-1, 1]) b.box(0.035, 0.36, 0.30, COL.seatFrame, { pos: [e * 0.19, 0.18, 0.08] });
-    for (const e of [-1, 1]) b.chamfer(0.045, 0.04, 0.36, 0.012, COL.arm, { pos: [e * 0.245, 0.60, 0.06] });
+    for (const e of [-1, 1]) b.box(0.045, 0.04, 0.36, COL.arm, { pos: [e * 0.245, 0.60, 0.06] });
     b.box(0.31, 0.21, 0.012, COL.tray, { pos: [0, 0.76, 0.318], rot: [0.10, 0, 0] });
     b.box(0.29, 0.09, 0.018, 0x26282c, { pos: [0, 0.50, 0.33], rot: [0.10, 0, 0] });
     return b.toGeometry();
@@ -343,6 +343,7 @@ export function buildCabin(id: AirlinerId, L: InteriorLighting, M: CabinMats): C
   const carpetMat = L.standard({ roughness: 1, vertexColors: true, map: carpetTex, envMapIntensity: 0.2 });
   const labelMat = L.emissive({ color: 0xffffff, base: 0.9, kind: 'sign', vertexColors: true, map: labels.atlas.texture, alphaTest: 0.35 });
   labels.atlas.finish();
+  if (labels.atlas.texture) L.trackTexture(labels.atlas.texture);
   const litMat = L.emissive({ color: 0xffffff, base: 1.0, kind: 'cabin', vertexColors: true });
   const floorMat = L.emissive({ color: 0xffffff, base: 0.9, kind: 'floor', vertexColors: true });
   const curtainMat = L.standard({ roughness: 1, vertexColors: true, side: DoubleSide, envMapIntensity: 0.2 });

@@ -501,6 +501,7 @@ export function buildFlightDeck(id: AirlinerId, L: InteriorLighting, M: FlightDe
   // ---- finalise static meshes -----------------------------------------------------------------------------------------------------
   const labelMat = L.emissive({ color: 0xffffff, base: 0.78, kind: 'label', vertexColors: true, map: labels.atlas.texture, alphaTest: 0.35 });
   labels.atlas.finish();
+  if (labels.atlas.texture) L.trackTexture(labels.atlas.texture);
   const litMat = L.emissive({ color: 0xffffff, base: 0.9, kind: 'panel', vertexColors: true });
   const statics: Mesh[] = [
     shell.build(M.matte, 'shell', { cast: true }),

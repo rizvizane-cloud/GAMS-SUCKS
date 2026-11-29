@@ -66,11 +66,13 @@ varying vec3 vCol;
 varying vec3 vNormalW;
 varying vec3 vWorldPos;
 varying float vTint;
+varying float vHf;
 #include <fog_pars_vertex>
 #include <logdepthbuf_pars_vertex>
 void main(){
   vec3 base = iPos.xyz;
   float scale = iPos.w;
+  vHf = max(position.y, 0.0);
   float dist = distance(base, cameraPosition - uOffset);
   float cutoff = uNearMax * (0.85 + 0.3 * iAux.y);
   vTint = iAux.y;
@@ -110,6 +112,7 @@ varying vec3 vCol;
 varying vec3 vNormalW;
 varying vec3 vWorldPos;
 varying float vTint;
+varying float vHf;
 #include <fog_pars_fragment>
 #include <logdepthbuf_pars_fragment>
 void main(){
@@ -120,7 +123,7 @@ void main(){
   float grain = noise3_(vWorldPos * 6.0);
   vec3 alb = vCol * (0.88 + 0.24 * grain);
   alb = foliageSeason_(alb, vWorldPos.xz - uOffset.xz, vTint, uBroad);
-  float occ = 1.0;
+  float occ = mix(0.5, 1.0, smoothstep(0.08, 0.8, vHf)) * (0.85 + 0.15 * grain);
   float cs = cloudShadow_(vWorldPos.xz - uOffset.xz);
   vec3 col = shadePBR_(alb, N, V, uRough, 0.03, occ, cs, 0.0);
   float tr = max(dot(-N, normalize(uSunDir)), 0.0) * max(dot(-V, normalize(uSunDir)), 0.0);
