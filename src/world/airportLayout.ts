@@ -181,7 +181,7 @@ export const AIRPORT_SPECS: AirportSpec[] = [
   {
     id: 'OSKB', name: 'Brannock Bay Regional', x: SECOND_AIRPORT_POS.x, z: SECOND_AIRPORT_POS.z, headingRad: SECOND_AIRPORT_POS.headingRad,
     lengthM: 2800, widthM: 45, elevationM: SECOND_AIRPORT_POS.elevationM,
-    plateauR: 2300, blendW: 2600, boxes: secB, bbox: bboxOf(secB), desig: desigFor(SECOND_AIRPORT_POS.headingRad), standLines: secondStandLines(), tier: 1,
+    plateauR: 2700, blendW: 2800, boxes: secB, bbox: bboxOf(secB), desig: desigFor(SECOND_AIRPORT_POS.headingRad), standLines: secondStandLines(), tier: 1,
   },
 ];
 

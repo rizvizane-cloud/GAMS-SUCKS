@@ -4,7 +4,7 @@ import { Heightfield } from '../src/world/heightfield';
 import { Noise2, pcgHash21 } from '../src/world/noise';
 import { buildChunkIndices, generateChunk, CHUNK_N, VERTS_TOTAL } from '../src/world/terrainGen';
 import { generateVegCell, CellType } from '../src/world/vegGen';
-import { generateCityCell, CityCellType, CITY_REC, CELL_NEAR_X, CELL_NEAR_Z } from '../src/world/cityGen';
+import { generateCityCell, CityCellType, CITY_REC, CELL_NEAR_X, CELL_NEAR_Z, powerLineEdges } from '../src/world/cityGen';
 import { pavementSDF, AIRPORT_SPECS, toLocal, toWorld, localPavementSDF } from '../src/world/airportLayout';
 import { BLOCK_X, BLOCK_Z, STREET_HALF, ARTERIAL_HALF, ARTERIAL_EVERY, roadAt, roadClass, ROAD_HALF } from '../src/world/roads';
 import { SITE_FLAT_K } from '../src/world/settlements';
@@ -467,6 +467,49 @@ describe('building placement rules', () => {
       }
     }
     expect(urbanTrees).toBeGreaterThan(20);
+  });
+});
+
+describe('power lines', () => {
+  const hf = new Heightfield(1337);
+  it('join the settlements deterministically and carry instanced pylons clear of the airports', () => {
+    const e = powerLineEdges(hf);
+    expect(e.length).toBeGreaterThanOrEqual(3);
+    expect(powerLineEdges(new Heightfield(1337)).length).toBe(e.length);
+    for (const [a, b] of e) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(32000);
+    let pylonRecords = 0;
+    for (const [a, b] of e.slice(0, 4)) {
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+      const d = generateCityCell(hf, CityCellType.Near, Math.floor(mx / CELL_NEAR_X), Math.floor(mz / CELL_NEAR_Z));
+      for (let o = 0; o < d.length; o += CITY_REC) {
+        if (d[o + 9] !== 6) continue;
+        pylonRecords++;
+        for (const ap of AIRPORT_SPECS) expect(Math.hypot(d[o] - ap.x, d[o + 2] - ap.z)).toBeGreaterThan(ap.plateauR);
+      }
+    }
+    expect(pylonRecords).toBeGreaterThan(20);
+  });
+});
+
+describe('airport props', () => {
+  it('builds lights, parked jets and cars for both airports and disposes', async () => {
+    const { createAirports } = await import('../src/world/airport');
+    const { createWorldUniforms } = await import('../src/world/uniforms');
+    const THREE = await import('three');
+    const u = createWorldUniforms();
+    const ap = createAirports(u);
+    const st = ap.stats();
+    expect(st.lights).toBeGreaterThan(4000); // runway edge / centre / TDZ / ALS / PAPI / taxiway lights for 2 airports
+    expect(st.instances).toBeGreaterThan(200); // parked jets + car park
+    expect(ap.group.children.length).toBe(AIRPORTS.length);
+    // each airport group sits at its airport, rotated by -heading
+    AIRPORTS.forEach((a, i) => {
+      const g = ap.group.children[i] as InstanceType<typeof THREE.Group>;
+      expect(g.position.x).toBeCloseTo(a.x, 6); expect(g.position.z).toBeCloseTo(a.z, 6); expect(g.position.y).toBeCloseTo(a.elevationM, 6);
+      expect(g.rotation.y).toBeCloseTo(-a.headingRad, 6);
+    });
+    ap.update(new THREE.PerspectiveCamera(60, 1.7, 1, 1e5), 0.016);
+    ap.dispose();
   });
 });
 
