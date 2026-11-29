@@ -476,6 +476,7 @@ function buildAirliner(id: AircraftId): AircraftModel {
   group.add(cockpitAnchor);
 
   const views: ViewAnchor[] = [...interior.views, ...exterior.views];
+  // airliner exterior lights are driven by the exterior model itself (night / state); these switches exist for API compatibility only
   const lights = { nav: true, strobe: true, beacon: true, landing: true };
   const dummyPanel = new Mesh(); dummyPanel.name = 'panelMount'; dummyPanel.visible = false;
 
@@ -495,11 +496,6 @@ function buildAirliner(id: AircraftId): AircraftModel {
     lastTime = s.time;
     exterior.update(c, s, dt);
     if (inside) interior.update(c, s, dt);
-    const L = exterior.lights;
-    for (const l of L.nav) l.visible = lights.nav;
-    for (const l of L.strobe) l.visible = lights.strobe;
-    for (const l of L.beacon) l.visible = lights.beacon;
-    for (const l of L.landing) l.visible = lights.landing;
   }
 
   return {
