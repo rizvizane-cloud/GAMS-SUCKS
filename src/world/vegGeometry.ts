@@ -39,25 +39,23 @@ function trunk(r0: number, r1: number, h: number, col: RGB): THREE.BufferGeometr
 
 export function buildConifer(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [trunk(0.03, 0.018, 0.3, [0.07, 0.045, 0.03])];
-  const tiers = 5;
+  const tiers = 7;
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
-    const r = 0.23 * (1 - t * 0.78) + 0.03;
-    const h = 0.38 - t * 0.12;
-    const y0 = 0.1 + t * 0.58;
+    const r = 0.25 * (1 - t * 0.8) + 0.03;
+    const h = 0.3 - t * 0.1;
+    const y0 = 0.08 + t * 0.62;
     const g = new THREE.ConeGeometry(r, h, 9, 1, true);
     g.translate(0, y0 + h / 2, 0);
-    // jitter the rim vertices a bit for an irregular silhouette
     const p = g.getAttribute('position');
     for (let v = 0; v < p.count; v++) {
       const x = p.getX(v), y = p.getY(v), z = p.getZ(v);
       if (y < y0 + h * 0.4) {
-        const j = 0.85 + 0.3 * hash01(Math.round(x * 997) + i * 31, Math.round(z * 991), 3);
-        p.setXYZ(v, x * j, y - 0.02 * hash01(Math.round(x * 311), Math.round(z * 313), 9), z * j);
+        const j = 0.82 + 0.34 * hash01(Math.round(x * 997) + i * 31, Math.round(z * 991), 3);
+        p.setXYZ(v, x * j, y - 0.03 * hash01(Math.round(x * 311), Math.round(z * 313), 9), z * j);
       }
     }
     g.computeVertexNormals();
-    // blend normals with "up" for softer lighting
     const n = g.getAttribute('normal');
     for (let v = 0; v < n.count; v++) {
       const nx = n.getX(v) * 0.7, ny = n.getY(v) * 0.7 + 0.55, nz = n.getZ(v) * 0.7;
@@ -65,22 +63,80 @@ export function buildConifer(): THREE.BufferGeometry {
       n.setXYZ(v, nx / l, ny / l, nz / l);
     }
     colorize(g, (_x, y, _z) => {
-      const k = (y - y0) / h; // 0 at the rim, 1 at the tip
-      const shade = 0.55 + 0.45 * k + 0.1 * t;
-      return [0.022 * shade, 0.058 * shade, 0.028 * shade];
+      const k = (y - y0) / h;
+      const shade = 0.5 + 0.5 * k + 0.1 * t;
+      return [0.02 * shade, 0.055 * shade, 0.028 * shade];
     });
     parts.push(g);
   }
   return mergeGeometries(parts.map(clean))!;
 }
 
+/** Scots-pine like: bare reddish trunk and a flat-topped, umbrella crown of a few lumpy discs. */
+export function buildPine(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [trunk(0.04, 0.022, 0.62, [0.18, 0.09, 0.05])];
+  const crowns: [number, number, number, number, number][] = [[0, 0.7, 0, 0.27, 0.11], [0.12, 0.6, 0.07, 0.19, 0.09], [-0.1, 0.82, -0.05, 0.19, 0.09], [0.02, 0.92, 0.03, 0.13, 0.08]];
+  crowns.forEach(([cx, cy, cz, r, hh], bi) => {
+    const g = new THREE.CylinderGeometry(r * 0.75, r, hh, 8, 1, false);
+    g.translate(cx, cy, cz);
+    const p = g.getAttribute('position');
+    for (let v = 0; v < p.count; v++) {
+      const x = p.getX(v), y = p.getY(v), z = p.getZ(v);
+      const k = 0.85 + 0.3 * hash01(Math.round(x * 811) + bi * 5, Math.round(z * 823), 11);
+      p.setXYZ(v, cx + (x - cx) * k, y + 0.03 * hash01(Math.round(x * 301), Math.round(z * 307), bi), cz + (z - cz) * k);
+    }
+    g.computeVertexNormals();
+    const n = g.getAttribute('normal');
+    for (let v = 0; v < n.count; v++) {
+      const nx = n.getX(v) * 0.6, ny = n.getY(v) * 0.6 + 0.5, nz = n.getZ(v) * 0.6;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      n.setXYZ(v, nx / l, ny / l, nz / l);
+    }
+    colorize(g, (_x, y) => {
+      const s = 0.55 + 0.6 * Math.min(1, Math.max(0, (y - (cy - hh / 2)) / hh));
+      return [0.03 * s, 0.07 * s, 0.03 * s];
+    });
+    parts.push(g);
+  });
+  return mergeGeometries(parts.map(clean))!;
+}
+
+/** Slender columnar tree (poplar / birch): pale trunk, tall narrow crown of stacked lumps. */
+export function buildSlender(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [trunk(0.035, 0.022, 0.4, [0.55, 0.52, 0.46])];
+  const blobs: [number, number, number, number][] = [[0, 0.38, 0, 0.19], [0.03, 0.55, 0.02, 0.2], [-0.02, 0.72, -0.02, 0.17], [0, 0.88, 0, 0.11]];
+  blobs.forEach(([cx, cy, cz, r], bi) => {
+    const g = smoothSphere(r, 1);
+    const p = g.getAttribute('position');
+    for (let v = 0; v < p.count; v++) {
+      const x = p.getX(v), y = p.getY(v), z = p.getZ(v);
+      const k = 1 + 0.25 * (hash01(Math.round(x * 913) + bi * 17, Math.round(y * 919) + Math.round(z * 929), 7) - 0.5);
+      p.setXYZ(v, cx + x * k, cy + y * k * 1.45, cz + z * k);
+    }
+    g.computeVertexNormals();
+    const n = g.getAttribute('normal');
+    for (let v = 0; v < n.count; v++) {
+      const nx = n.getX(v) * 0.5, ny = n.getY(v) * 0.5 + 0.3, nz = n.getZ(v) * 0.5;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      n.setXYZ(v, nx / l, ny / l, nz / l);
+    }
+    colorize(g, (x, y, z) => {
+      const hv = hash01(Math.round(x * 421) + bi, Math.round(z * 433), Math.round(y * 447));
+      const s = 0.55 + 0.6 * Math.min(1, Math.max(0, (y - 0.25) / 0.7));
+      return [(0.05 + 0.04 * hv) * s, (0.1 + 0.05 * hv) * s, (0.02 + 0.015 * hv) * s];
+    });
+    parts.push(g);
+  });
+  return mergeGeometries(parts.map(clean))!;
+}
+
 export function buildBroadleaf(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [trunk(0.045, 0.025, 0.55, [0.085, 0.06, 0.04])];
   const blobs: [number, number, number, number][] = [
-    [0, 0.66, 0, 0.3], [0.17, 0.52, 0.08, 0.22], [-0.15, 0.76, -0.07, 0.22],
+    [0, 0.66, 0, 0.3], [0.2, 0.5, 0.08, 0.21], [-0.17, 0.74, -0.07, 0.22], [-0.06, 0.5, 0.17, 0.19],
   ];
   blobs.forEach(([cx, cy, cz, r], bi) => {
-    const g = smoothSphere(r, 1);
+    const g = smoothSphere(r, bi < 2 ? 1 : 0);
     const p = g.getAttribute('position');
     for (let v = 0; v < p.count; v++) {
       const x = p.getX(v), y = p.getY(v), z = p.getZ(v);

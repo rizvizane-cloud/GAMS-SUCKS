@@ -27,6 +27,10 @@ for (const [ac, k] of [['corvid-n200', 1], ['albatross-w300', 1.75], ['kestrel-t
   add(`ext-${tag}-night`, `ac=${ac}&night=1&n1=25&x=${d(-40)}&y=${d(8)}&z=${d(-44)}&la=0,${d(2)},${d(-2)}&fov=34&st=0.03`);
 }
 add('ext-corvid-rev', 'ac=corvid-n200&rev=1&spoil=1&spd=40&x=-14&y=2.2&z=-14&la=-5.8,-1.2,-3&fov=44&n1=70');
+add('ext-corvid-cockpit', 'ac=corvid-n200&x=-7&y=3.6&z=-19.5&la=-0.5,1.6,-16&fov=30&n1=0');
+add('ext-corvid-root', 'ac=corvid-n200&x=-9&y=3.2&z=-6&la=-2.5,-0.3,1&fov=44&n1=0');
+add('ext-corvid-tailclose', 'ac=corvid-n200&x=-9&y=4.5&z=26&la=0,3.5,18&fov=42&n1=0&el=0.5&rud=0.6&trim=0.6');
+add('ext-corvid-belly', 'ac=corvid-n200&x=-8&y=0.35&z=-6&la=0,-0.8,1&fov=60&n1=0&gear=1');
 add('ext-corvid-front', 'ac=corvid-n200&x=0&y=3&z=-40&la=0,0.5,0&fov=30&n1=0');
 add('ext-corvid-nose', 'ac=corvid-n200&x=-8&y=2.2&z=-24&la=0,0.4,-16&fov=36&n1=0');
 add('ext-view-tail', 'ac=corvid-n200&view=tail-fin&w=960&h=540');
