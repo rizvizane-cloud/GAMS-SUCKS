@@ -102,6 +102,7 @@ if (params.get('cam')) {
   freeCam = { p: new THREE.Vector3(x, y, z), la: new THREE.Vector3(lx, ly, lz), fov: num('fov', 60) };
 }
 if (params.get('hide')) for (const n of params.get('hide')!.split(',')) { const o = model.interior?.group.getObjectByName(n); if (o) o.visible = false; }
+if (params.get('hideext') === '1' && model.exterior) model.exterior.group.visible = false;
 const t = num('t', 12);
 sky.shadowRadius = 40;
 

@@ -190,7 +190,7 @@ describe('normal-law protections (fly-by-wire jets)', () => {
     let maxIas = 0;
     fly(dv, cd, 60, () => { maxIas = Math.max(maxIas, dv.flightData(FLAT).ias / KT); holdHeading(dv, cd); });
     console.log(`corvid dive at TOGA, full forward stick: max ${maxIas.toFixed(0)} KIAS (VMO ${dv.data.info.vmo})`);
-    expect(maxIas).toBeLessThan(dv.data.info.vmo + 25);
+    expect(maxIas).toBeLessThan(dv.data.info.vmo + 20);
     expect(dv.state.crashed).toBe(false);
   });
 });
@@ -268,8 +268,8 @@ describe('crash classification', () => {
       if (!fm.state.onGround && d.radioAltitudeM! > 5) return true;
     });
     expect(tail).toBe(true);
-    const fast = airborne('corvid-n200', 250, 3000, undefined, { flapsDetent: 0, gearDown: false });
-    fly(fast, ctl({ throttle: fast.lastTrim!.throttle, flaps: 1, gear: 1 }), 25);
+    const fast = airborne('corvid-n200', 300, 3000, undefined, { flapsDetent: 0, gearDown: false });
+    fly(fast, ctl({ throttle: 1, flaps: 1, gear: 1 }), 12);
     const w = fast.diagnostics.warnings;
     expect(w.flapOverspeed).toBe(true);
     expect(w.gearOverspeed).toBe(true);

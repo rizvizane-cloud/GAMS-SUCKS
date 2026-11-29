@@ -711,7 +711,7 @@ export class AirlinerFlightModel implements FlightModel {
         const cmdA = 0.35 * ((aCmd - d.alpha - 2.5 * this.alphaDot) / DEG) - 0.1 * (q / DEG);
         if (cmdA < cmd) { cmd = cmdA; protA = true; }
       }
-      if (over > 2) cmd = Math.max(cmd, 0.06 * (over - 2));
+      if (over > 2) cmd = Math.max(cmd, 0.15 * (over - 2));
       cmd = Math.min(cmd, 0.08 * ((30 * DEG - theta) / DEG));
       cmd = Math.max(cmd, 0.08 * ((-15 * DEG - theta) / DEG));
       cmd = clamp(cmd, nzMin - 1, nzMax - 1);
