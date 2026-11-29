@@ -95,3 +95,9 @@ fx publishes `scene.userData.registerShadowReceiver(material)` if it adds cascad
 
 ## Autopilot
 Phase 3 (integrator): `src/autopilot/` implements `AutopilotState` from the contract; ui only DISPLAYS it and emits actions.
+
+## Sim API as built (phase 2)
+`createFlightModel(id: AircraftId = 'sparrow-gs1')` dispatches to the trainer model or the airliner model (`src/sim/airliner/`, per-aircraft data in `src/sim/aircraft/<id>.ts`, built from the catalog).
+Airliner extras: `reset(spawn, terrain, { flapsDetent?, gearDown?, throttle? })`, `setLoadout({ fuelKg, payloadKg })`, `failEngine(i)`, `startEngine(i?)`, `stopEngine(i?)`, `trim()`, `flightLaw` ('normal' fly-by-wire | 'direct'), `diagnostics`, `crashReason`.
+Exports: `trimFlight(tas, alt, { aircraft, massKg, flapsDetent, gearDown, ... })`, `performanceNumbers(id, massKg)` (Vs1g, V1/VR/V2, VREF/VAPP), `isaAtmosphere`, `AIRCRAFT`.
+Catalog numbers were corrected after physics verification (Kestrel mains aft of the CG, Corvid mains at z=+1.8, Albatross engine height, stall speeds).

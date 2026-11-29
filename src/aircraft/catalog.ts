@@ -70,12 +70,13 @@ const corvid: AircraftInfo = {
   wingspanM: 34.1, wingAreaM2: 122, lengthM: 37.6, heightM: 11.8, fuselageDiameterM: 3.95, cgFromNoseM: 17.5, cgHeightAboveGroundM: 3.4,
   engines: 2, engineKind: 'turbofan', engineThrustN: 118_000, fanDiameterM: 1.95,
   enginePos: [{ x: -5.8, y: -1.7, z: -3.2 }, { x: 5.8, y: -1.7, z: -3.2 }],
-  vs0: 105, vs1: 128, vr: 145, v2: 150, vref: 135, vfe: 177, vle: 280, vmo: 350, mmo: 0.82, cruiseMach: 0.78, cruiseAltFt: 35_000, serviceCeilingFt: 39_000,
+  vs0: 109, vs1: 134, vr: 145, v2: 150, vref: 135, vfe: 177, vle: 280, vmo: 350, mmo: 0.82, cruiseMach: 0.78, cruiseAltFt: 35_000, serviceCeilingFt: 39_000,
   flapDetentsDeg: [0, 5, 10, 15, 20, 30, 40], slats: true, spoilers: true, reversers: true, retractableGear: true,
   gear: [
     { id: 'nose', steer: true, wheels: 2, wheelDiameterM: 1.0, contact: { x: 0, y: -3.4, z: -11.8 }, attach: { x: 0, y: -1.6, z: -11.8 }, bay: { x: 0, y: -1.6, z: -10.2 } },
-    { id: 'main-l', wheels: 2, wheelDiameterM: 1.25, contact: { x: -3.8, y: -3.4, z: 3.0 }, attach: { x: -3.8, y: -1.4, z: 3.0 }, bay: { x: -2.6, y: -1.5, z: 3.0 } },
-    { id: 'main-r', wheels: 2, wheelDiameterM: 1.25, contact: { x: 3.8, y: -3.4, z: 3.0 }, attach: { x: 3.8, y: -1.4, z: 3.0 }, bay: { x: 2.6, y: -1.5, z: 3.0 } },
+    // Mains sit ~1.8 m aft of the CG (nose gear then carries ~10-12 % of the weight, as on real narrowbodies).
+    { id: 'main-l', wheels: 2, wheelDiameterM: 1.25, contact: { x: -3.8, y: -3.4, z: 1.8 }, attach: { x: -3.8, y: -1.4, z: 1.8 }, bay: { x: -2.6, y: -1.5, z: 1.8 } },
+    { id: 'main-r', wheels: 2, wheelDiameterM: 1.25, contact: { x: 3.8, y: -3.4, z: 1.8 }, attach: { x: 3.8, y: -1.4, z: 1.8 }, bay: { x: 2.6, y: -1.5, z: 1.8 } },
   ],
   cockpit: 'glass', screens: ['pfd1', 'nd1', 'eicas', 'ecam', 'nd2', 'pfd2', 'fcu'],
   eyePoint: { x: -0.55, y: 0.75, z: -13.3 }, firstOfficerEye: { x: 0.55, y: 0.75, z: -13.3 },
@@ -88,7 +89,7 @@ const albatross: AircraftInfo = {
   mtowKg: 250_000, oewKg: 135_000, maxFuelKg: 85_000, maxLandingKg: 190_000,
   wingspanM: 60, wingAreaM2: 360, lengthM: 63.5, heightM: 18.5, fuselageDiameterM: 5.9, cgFromNoseM: 30.5, cgHeightAboveGroundM: 4.8,
   engines: 2, engineKind: 'turbofan', engineThrustN: 300_000, fanDiameterM: 3.1,
-  enginePos: [{ x: -10.5, y: -2.7, z: -6.5 }, { x: 10.5, y: -2.7, z: -6.5 }],
+  enginePos: [{ x: -10.5, y: -2.4, z: -6.5 }, { x: 10.5, y: -2.4, z: -6.5 }], // ~0.5 m nacelle clearance with oleos compressed
   vs0: 112, vs1: 135, vr: 158, v2: 164, vref: 142, vfe: 185, vle: 270, vmo: 330, mmo: 0.89, cruiseMach: 0.84, cruiseAltFt: 37_000, serviceCeilingFt: 43_000,
   flapDetentsDeg: [0, 1, 5, 15, 20, 25, 30], slats: true, spoilers: true, reversers: true, retractableGear: true,
   gear: [
@@ -108,12 +109,13 @@ const kestrel: AircraftInfo = {
   wingspanM: 27.1, wingAreaM2: 61, lengthM: 27.2, heightM: 7.6, fuselageDiameterM: 2.8, cgFromNoseM: 12.4, cgHeightAboveGroundM: 2.35,
   engines: 2, engineKind: 'turboprop', enginePowerW: 1_900_000, propDiameterM: 3.9, propBlades: 6,
   enginePos: [{ x: -4.9, y: 0.7, z: -3.4 }, { x: 4.9, y: 0.7, z: -3.4 }],
-  vs0: 85, vs1: 105, vr: 108, v2: 114, vref: 105, vfe: 170, vle: 185, vmo: 250, cruiseAltFt: 22_000, serviceCeilingFt: 25_000,
+  vs0: 89, vs1: 109, vr: 108, v2: 114, vref: 110, vfe: 170, vle: 185, vmo: 250, cruiseAltFt: 22_000, serviceCeilingFt: 25_000,
   flapDetentsDeg: [0, 15, 30], slats: false, spoilers: true, reversers: false, retractableGear: true,
   gear: [
     { id: 'nose', steer: true, wheels: 2, wheelDiameterM: 0.75, contact: { x: 0, y: -2.35, z: -9.6 }, attach: { x: 0, y: -1.1, z: -9.6 }, bay: { x: 0, y: -1.1, z: -8.6 } },
-    { id: 'main-l', wheels: 2, wheelDiameterM: 1.1, contact: { x: -4.0, y: -2.35, z: -1.8 }, attach: { x: -4.0, y: 0.4, z: -1.8 }, bay: { x: -4.0, y: 0.5, z: -2.6 } },
-    { id: 'main-r', wheels: 2, wheelDiameterM: 1.1, contact: { x: 4.0, y: -2.35, z: -1.8 }, attach: { x: 4.0, y: 0.4, z: -1.8 }, bay: { x: 4.0, y: 0.5, z: -2.6 } },
+    // Mains must be AFT of the CG or the aircraft sits on its tail; they stow forward into the engine nacelles.
+    { id: 'main-l', wheels: 2, wheelDiameterM: 1.1, contact: { x: -4.0, y: -2.35, z: 1.0 }, attach: { x: -4.0, y: 0.4, z: 1.0 }, bay: { x: -4.0, y: 0.5, z: 0.2 } },
+    { id: 'main-r', wheels: 2, wheelDiameterM: 1.1, contact: { x: 4.0, y: -2.35, z: 1.0 }, attach: { x: 4.0, y: 0.4, z: 1.0 }, bay: { x: 4.0, y: 0.5, z: 0.2 } },
   ],
   cockpit: 'glass', screens: ['pfd1', 'nd1', 'eicas', 'pfd2', 'fcu'],
   eyePoint: { x: -0.5, y: 0.55, z: -10.4 }, firstOfficerEye: { x: 0.5, y: 0.55, z: -10.4 },
