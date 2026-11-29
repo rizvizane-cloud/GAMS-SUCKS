@@ -116,6 +116,8 @@ describe('key map', () => {
     reg('thr+', m.throttleUp); reg('thr-', m.throttleDown); reg('mixR', m.mixtureRich); reg('mixL', m.mixtureLean);
     reg('brk', m.brakes); reg('trim+', m.trimUp); reg('trim-', m.trimDown); reg('fl+', m.flapsDown); reg('fl-', m.flapsUp);
     reg('thrSet', Object.keys(m.throttleSet));
+    reg('sbHold', m.speedbrakeHold); reg('sbUp', m.speedbrakeUp); reg('sbDown', m.speedbrakeDown); reg('rev', m.reverse);
+    reg('tillL', m.tillerLeft); reg('tillR', m.tillerRight);
     for (const [n, k] of Object.entries(m.actions)) reg(n, k);
   });
   it('lookup finds actions and the mapped key set is complete', () => {

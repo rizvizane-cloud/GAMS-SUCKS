@@ -1,10 +1,22 @@
 import { CONTROL_HELP } from '../input/mapping';
+import { AIRCRAFT_CATALOG, AIRCRAFT_IDS, AircraftId, DEFAULT_AIRCRAFT, aircraftInfo } from '../aircraft/catalog';
+import { aircraftStats, categoryLabel, drawSilhouette } from './hangar';
 
-export type MenuScreen = 'title' | 'pause' | 'help' | 'crash';
+export type MenuScreen = 'title' | 'pause' | 'help' | 'crash' | 'hangar';
+
+/** How the flight begins: cold runway with engines running, airborne at cruise, or 4 nm final on a 3 degree path. */
+export type StartMode = 'runway' | 'cruise' | 'approach';
+export interface StartSelection { aircraft: AircraftId; startMode: StartMode }
+
+export const START_MODES: { id: StartMode; label: string; hint: string }[] = [
+  { id: 'runway', label: 'Takeoff roll', hint: 'Cold runway, engines running' },
+  { id: 'cruise', label: 'Airborne cruise', hint: 'Established at cruise altitude and speed' },
+  { id: 'approach', label: 'Final approach', hint: '4 nm, 3\u00b0 glide path, gear and flaps set' },
+];
 
 export interface MenuHandlers {
-  /** Title screen "Start flight". */
-  onStart?: () => void;
+  /** Hangar "Fly": the chosen aircraft and start mode. (Also used by the pause screen's "Change aircraft".) */
+  onStart?: (sel: StartSelection) => void;
   /** Pause screen "Resume". */
   onResume?: () => void;
   /** "Restart" / "Fly again" (pause + crash screens). */
@@ -23,6 +35,9 @@ export interface MenuOverlay {
   toggleHelp(): void;
   readonly screen: MenuScreen | null;
   readonly visible: boolean;
+  /** Current hangar choice (persists between visits). */
+  readonly selection: StartSelection;
+  setSelection(sel: Partial<StartSelection>): void;
   setHandlers(h: MenuHandlers): void;
   dispose(): void;
 }
@@ -64,6 +79,26 @@ const CSS = `
 .osk-row span{color:#c4d0db;text-align:right}
 .osk-note{font-size:12px;color:#8fa6bb;line-height:1.5;margin:0 0 18px}
 @media (max-width:520px){.osk-card{padding:22px 18px}.osk-title{font-size:28px}}
+.osk-card.hangar{width:min(96vw,1120px);padding:22px 26px 20px}
+.osk-hcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(236px,1fr));gap:12px;margin:12px 0 14px}
+.osk-hcard{appearance:none;text-align:left;font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column;gap:6px;padding:10px 12px 12px;border-radius:12px;
+  background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.14);transition:border-color .15s,background .15s,transform .08s}
+.osk-hcard:hover{border-color:rgba(255,255,255,.35)}
+.osk-hcard.sel{border-color:#5aa7ff;background:linear-gradient(180deg,rgba(63,155,255,.22),rgba(63,155,255,.06));box-shadow:0 0 0 1px #5aa7ff inset,0 8px 26px rgba(31,111,214,.28)}
+.osk-hcard canvas{width:100%;height:auto;display:block;border-radius:8px;background:radial-gradient(120% 120% at 50% 0%,rgba(40,70,110,.55),rgba(8,14,22,.6))}
+.osk-hcard h3{margin:2px 0 0;font-size:17px;letter-spacing:.03em}
+.osk-hcard .ty{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7fb2e6;font-weight:700}
+.osk-hcard p{margin:0;font-size:12.5px;line-height:1.4;color:#b7c5d3;min-height:3.9em}
+.osk-hcard dl{margin:2px 0 0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px}
+.osk-hcard dt{color:#8fa6bb}.osk-hcard dd{margin:0;text-align:right;color:#fff;font-variant-numeric:tabular-nums;font-weight:600}
+.osk-modes{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 14px}
+.osk-mode{appearance:none;flex:1 1 240px;text-align:left;font:inherit;color:inherit;cursor:pointer;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.16)}
+.osk-mode b{display:block;font-size:14px;letter-spacing:.02em}.osk-mode span{font-size:12px;color:#9db0c2}
+.osk-mode.sel{border-color:#5aa7ff;background:rgba(63,155,255,.2)}
+.osk-mode:hover{border-color:rgba(255,255,255,.4)}
+.osk-hbar{display:flex;gap:10px;justify-content:flex-end;align-items:center}
+.osk-hbar .osk-btn{min-width:150px}
+.osk-h2{margin:0 0 2px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#7fb2e6;font-weight:700}
 `;
 
 const EMBLEM = `<svg class="osk-emblem" viewBox="0 0 96 96" aria-hidden="true">
@@ -84,7 +119,7 @@ function helpHtml(): string {
     (g) => `<div class="osk-grp"><h3>${esc(g.group)}</h3>${g.rows.map(([k, d]) => `<div class="osk-row"><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join('')}</div>`,
   ).join('');
   return `<h2 class="osk-h">Controls</h2>
-    <p class="osk-note">Keyboard, mouse yoke and any standard gamepad are supported. Keys ramp smoothly and self-centre like a real yoke. Trim with T / Y and set the altimeter with [ and ].</p>
+    <p class="osk-note">Keyboard, mouse yoke and any standard gamepad are supported. Keys ramp smoothly and self-centre like a real yoke. Airliners add gear, speedbrake, reverse thrust, autobrake, flap detents and an autopilot panel (numeric keypad).</p>
     <div class="osk-grid">${groups}</div>
     <div class="osk-btns"><button class="osk-btn primary" data-act="close">Back</button></div>
     <div class="osk-hint">Press H or F1 to close</div>`;
@@ -100,9 +135,31 @@ export function createMenuOverlay(parent: HTMLElement, handlers: MenuHandlers = 
   parent.appendChild(root);
 
   let h = handlers;
+  let sel: StartSelection = { aircraft: DEFAULT_AIRCRAFT, startMode: 'runway' };
   let screen: MenuScreen | null = null;
   let returnTo: MenuScreen | null = null;
   let lastInfo: CrashInfo | undefined;
+
+  function hangarHtml(): string {
+    const cards = AIRCRAFT_IDS.map((id) => {
+      const i = AIRCRAFT_CATALOG[id];
+      const stats = aircraftStats(i).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+      return `<button class="osk-hcard${id === sel.aircraft ? ' sel' : ''}" data-ac="${id}" role="radio" aria-checked="${id === sel.aircraft}">
+        <canvas width="560" height="220" data-sil="${id}"></canvas>
+        <div class="ty">${esc(categoryLabel(i))}</div><h3>${esc(i.name)}</h3><p>${esc(i.description)}</p><dl>${stats}</dl></button>`;
+    }).join('');
+    const modes = START_MODES.map((m) => `<button class="osk-mode${m.id === sel.startMode ? ' sel' : ''}" data-mode="${m.id}" role="radio" aria-checked="${m.id === sel.startMode}"><b>${esc(m.label)}</b><span>${esc(m.hint)}</span></button>`).join('');
+    return `<div class="osk-card wide hangar"><h2 class="osk-h">Hangar</h2>
+      <div class="osk-h2">Aircraft</div><div class="osk-hcards" role="radiogroup" aria-label="Aircraft">${cards}</div>
+      <div class="osk-h2">Start</div><div class="osk-modes" role="radiogroup" aria-label="Start">${modes}</div>
+      <div class="osk-hbar"><span class="osk-hint" style="margin:0 auto 0 0">\u2190 \u2192 choose aircraft \u2022 Enter to fly</span><button class="osk-btn" data-act="back">Back</button><button class="osk-btn primary" data-act="fly">Fly ${esc(aircraftInfo(sel.aircraft).name)}</button></div></div>`;
+  }
+  function paintSilhouettes(): void {
+    root.querySelectorAll<HTMLCanvasElement>('canvas[data-sil]').forEach((c) => {
+      const ctx = c.getContext('2d');
+      if (ctx) drawSilhouette(ctx, aircraftInfo(c.dataset.sil as AircraftId), c.width, c.height);
+    });
+  }
 
   function render(s: MenuScreen, info?: CrashInfo): void {
     root.className = 'osk-menu' + (s === 'crash' ? ' crash' : '');
@@ -110,12 +167,12 @@ export function createMenuOverlay(parent: HTMLElement, handlers: MenuHandlers = 
     switch (s) {
       case 'title':
         inner = `<div class="osk-card">${EMBLEM}<h1 class="osk-title">Open Skies</h1><div class="osk-sub">Flight simulator</div>
-          <div class="osk-btns"><button class="osk-btn primary" data-act="start">Start flight</button><button class="osk-btn" data-act="help">Controls</button></div>
+          <div class="osk-btns"><button class="osk-btn primary" data-act="hangar">Start flight</button><button class="osk-btn" data-act="help">Controls</button></div>
           <div class="osk-hint">Every pixel and sound is generated by code • Press H for help</div></div>`;
         break;
       case 'pause':
         inner = `<div class="osk-card"><h2 class="osk-h">Paused</h2><p class="osk-detail">Take a breath. The sky will wait.</p>
-          <div class="osk-btns"><button class="osk-btn primary" data-act="resume">Resume</button><button class="osk-btn" data-act="restart">Restart flight</button><button class="osk-btn" data-act="help">Controls</button></div>
+          <div class="osk-btns"><button class="osk-btn primary" data-act="resume">Resume</button><button class="osk-btn" data-act="restart">Restart flight</button><button class="osk-btn" data-act="hangar">Change aircraft</button><button class="osk-btn" data-act="help">Controls</button></div>
           <div class="osk-hint">P to resume • R to restart • N to mute</div></div>`;
         break;
       case 'crash': {
@@ -130,16 +187,20 @@ export function createMenuOverlay(parent: HTMLElement, handlers: MenuHandlers = 
       case 'help':
         inner = `<div class="osk-card wide">${helpHtml()}</div>`;
         break;
+      case 'hangar':
+        inner = hangarHtml();
+        break;
     }
     root.innerHTML = inner;
+    if (s === 'hangar') paintSilhouettes();
     const primary = root.querySelector('.primary') as HTMLElement | null;
     primary?.focus({ preventScroll: true });
   }
 
   function setScreen(s: MenuScreen | null, info?: CrashInfo): void {
     if (s) {
-      if (s === 'help' && screen && screen !== 'help') returnTo = screen;
-      else if (s !== 'help') returnTo = null;
+      if ((s === 'help' || s === 'hangar') && screen && screen !== s) returnTo = screen;
+      else if (s !== 'help' && s !== 'hangar') returnTo = null;
       if (s === 'crash') lastInfo = info;
       render(s, info ?? (s === 'crash' ? lastInfo : undefined));
       root.hidden = false;
@@ -151,11 +212,20 @@ export function createMenuOverlay(parent: HTMLElement, handlers: MenuHandlers = 
     h.onChange?.(s);
   }
 
+  const refreshHangar = (): void => { if (screen === 'hangar') { render('hangar'); (root.querySelector('.osk-hcard.sel') as HTMLElement | null)?.focus({ preventScroll: true }); } };
   const onClick = (e: Event) => {
-    const b = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+    const t = e.target as HTMLElement;
+    const card = t.closest('[data-ac]') as HTMLElement | null;
+    if (card) { sel = { ...sel, aircraft: card.dataset.ac as AircraftId }; refreshHangar(); return; }
+    const mode = t.closest('[data-mode]') as HTMLElement | null;
+    if (mode) { sel = { ...sel, startMode: mode.dataset.mode as StartMode }; refreshHangar(); return; }
+    const b = t.closest('[data-act]') as HTMLElement | null;
     if (!b) return;
     switch (b.dataset.act) {
-      case 'start': setScreen(null); h.onStart?.(); break;
+      case 'hangar': setScreen('hangar'); break;
+      case 'back': { const back = returnTo; returnTo = null; setScreen(back ?? 'title'); break; }
+      case 'fly': { const s2 = { ...sel }; setScreen(null); h.onStart?.(s2); break; }
+      case 'start': setScreen(null); h.onStart?.({ ...sel }); break;
       case 'resume': setScreen(null); h.onResume?.(); break;
       case 'restart': setScreen(null); h.onRestart?.(); break;
       case 'help': setScreen('help'); break;
@@ -163,11 +233,22 @@ export function createMenuOverlay(parent: HTMLElement, handlers: MenuHandlers = 
     }
   };
   root.addEventListener('click', onClick);
+  const onKey = (e: KeyboardEvent) => {
+    if (screen !== 'hangar') return;
+    const i = AIRCRAFT_IDS.indexOf(sel.aircraft);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      sel = { ...sel, aircraft: AIRCRAFT_IDS[(i + (e.key === 'ArrowRight' ? 1 : AIRCRAFT_IDS.length - 1)) % AIRCRAFT_IDS.length] };
+      refreshHangar(); e.preventDefault();
+    } else if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'BUTTON') { const s2 = { ...sel }; setScreen(null); h.onStart?.(s2); }
+  };
+  root.addEventListener('keydown', onKey);
 
   const api: MenuOverlay = {
     root,
     get screen() { return screen; },
     get visible() { return screen !== null; },
+    get selection() { return { ...sel }; },
+    setSelection(n) { sel = { ...sel, ...n }; if (screen === 'hangar') render('hangar'); },
     show: (s, info) => setScreen(s, info),
     hide: () => setScreen(null),
     toggleHelp() {
@@ -178,7 +259,7 @@ export function createMenuOverlay(parent: HTMLElement, handlers: MenuHandlers = 
       } else setScreen('help');
     },
     setHandlers(nh) { h = nh; },
-    dispose() { root.removeEventListener('click', onClick); root.remove(); style.remove(); },
+    dispose() { root.removeEventListener('click', onClick); root.removeEventListener('keydown', onKey); root.remove(); style.remove(); },
   };
   return api;
 }

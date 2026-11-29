@@ -3,7 +3,19 @@
  * gamepad decoding. Everything here is unit-tested (tests/input.test.ts).
  */
 
-export type Action = 'pause' | 'reset' | 'camera' | 'help' | 'mute' | 'hud' | 'panel' | 'mouse' | 'baroUp' | 'baroDown';
+export type Action =
+  | 'pause' | 'reset' | 'camera' | 'help' | 'mute' | 'hud' | 'panel' | 'mouse' | 'baroUp' | 'baroDown'
+  // airliner systems handled inside the input layer (also emitted so UI / audio can react)
+  | 'gearToggle' | 'spoilerArm' | 'autobrake' | 'engineCut1' | 'engineCut2' | 'engineCut3' | 'engineCut4'
+  // autopilot / FCU requests: only emitted; src/autopilot (integrator) acts on them
+  | 'apToggle' | 'athrToggle' | 'fdToggle' | 'hdgInc' | 'hdgDec' | 'altInc' | 'altDec' | 'spdInc' | 'spdDec'
+  | 'vsInc' | 'vsDec' | 'locToggle' | 'apprToggle' | 'ndRange';
+
+/** Actions that are still emitted while input is disabled (menus open). */
+export const MENU_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'reset', 'camera', 'help', 'mute', 'hud', 'panel']);
+/** Actions that repeat while the key is held (FCU knobs, baro). */
+export const REPEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['baroUp', 'baroDown', 'hdgInc', 'hdgDec', 'altInc', 'altDec', 'spdInc', 'spdDec', 'vsInc', 'vsDec']);
+export const ENGINE_CUT_ACTIONS: readonly Action[] = ['engineCut1', 'engineCut2', 'engineCut3', 'engineCut4'];
 
 export interface AxisKeys { neg: string[]; pos: string[] }
 
@@ -18,6 +30,12 @@ export interface KeyMap {
   flapsDown: string[]; flapsUp: string[];
   /** Jump straight to a throttle setting. */
   throttleSet: Record<string, number>;
+  /** Airliner controls. speedbrakeHold ramps the lever to FULL while held; Up/Down step it in quarters. */
+  speedbrakeHold: string[]; speedbrakeUp: string[]; speedbrakeDown: string[];
+  /** Reverse thrust demand (hold). */
+  reverse: string[];
+  /** Nose-wheel tiller (blends with the rudder axis). */
+  tillerLeft: string[]; tillerRight: string[];
   actions: Record<Action, string[]>;
 }
 
@@ -34,34 +52,56 @@ export const DEFAULT_KEYMAP: KeyMap = {
   trimUp: ['KeyY'], trimDown: ['KeyT'],
   flapsDown: ['KeyF'], flapsUp: ['KeyV'],
   throttleSet: { Digit0: 0, Digit1: 0.1, Digit2: 0.2, Digit3: 0.3, Digit4: 0.4, Digit5: 0.5, Digit6: 0.6, Digit7: 0.7, Digit8: 0.8, Digit9: 0.9 },
+  speedbrakeHold: ['KeyZ'], speedbrakeUp: ['Period'], speedbrakeDown: ['Comma'],
+  reverse: ['Backquote'],
+  tillerLeft: ['Semicolon'], tillerRight: ['Quote'],
   actions: {
     pause: ['KeyP', 'Escape'], reset: ['KeyR'], camera: ['KeyC'], help: ['KeyH', 'F1'], mute: ['KeyN'],
-    hud: ['KeyU'], panel: ['KeyI'], mouse: ['KeyG'], baroUp: ['BracketRight'], baroDown: ['BracketLeft'],
+    hud: ['KeyU'], panel: ['KeyI'], mouse: ['KeyJ'], baroUp: ['BracketRight'], baroDown: ['BracketLeft'],
+    gearToggle: ['KeyG'], spoilerArm: ['Slash'], autobrake: ['Backslash'],
+    engineCut1: ['F6'], engineCut2: ['F7'], engineCut3: ['F8'], engineCut4: ['F9'],
+    apToggle: ['KeyL', 'F2'], athrToggle: ['KeyO', 'F3'], fdToggle: ['F4'],
+    hdgDec: ['Numpad4'], hdgInc: ['Numpad6'], altInc: ['Numpad8'], altDec: ['Numpad2'],
+    spdInc: ['Numpad9'], spdDec: ['Numpad7'], vsInc: ['Numpad3'], vsDec: ['Numpad1'],
+    locToggle: ['Numpad5'], apprToggle: ['Numpad0'], ndRange: ['NumpadDecimal'],
   },
 };
 
 /** Human-readable control list (rendered by the help screen). [keys, description] */
 export const CONTROL_HELP: { group: string; rows: [string, string][] }[] = [
   { group: 'Flight controls', rows: [
-    ['↑ / W', 'Pitch down (stick forward)'], ['↓ / S', 'Pitch up (stick back)'],
-    ['← / A', 'Roll left'], ['→ / D', 'Roll right'],
+    ['\u2191 / W', 'Pitch down (stick forward)'], ['\u2193 / S', 'Pitch up (stick back)'],
+    ['\u2190 / A', 'Roll left'], ['\u2192 / D', 'Roll right'],
     ['Q / E', 'Rudder left / right'],
     ['T / Y', 'Elevator trim nose-down / nose-up'],
   ] },
   { group: 'Engine & systems', rows: [
     ['Shift / PgUp', 'Throttle up'], ['Ctrl / PgDn', 'Throttle down'], ['0 - 9', 'Throttle 0 - 90 %'],
-    ['K / M', 'Mixture richer / leaner'],
-    ['F / V', 'Flaps down / up (0-10-20-30)'], ['B / Space', 'Wheel brakes (hold)'],
+    ['K / M', 'Mixture richer / leaner (piston)'],
+    ['F / V', 'Flaps down / up (one detent per press)'], ['B / Space', 'Wheel brakes (hold)'],
     ['[ / ]', 'Altimeter setting down / up'], ['X', 'Restart engine (if it has quit)'],
+  ] },
+  { group: 'Airliner', rows: [
+    ['G', 'Landing gear up / down'], ['Z (hold)', 'Speedbrake full while held'], [', / .', 'Speedbrake step in / out'],
+    ['/', 'Arm ground spoilers'], ['`  (hold)', 'Reverse thrust'], ['\\', 'Autobrake: off / 1 / 2 / 3 (MAX)'],
+    ['; / \'', 'Nose-wheel tiller left / right'], ['F6 - F9', 'Cut / restore engine 1 - 4'],
+  ] },
+  { group: 'Autopilot (FCU)', rows: [
+    ['L  or F2', 'Autopilot on / off'], ['O  or F3', 'Autothrottle on / off'], ['F4', 'Flight director on / off'],
+    ['Num 4 / 6', 'Heading \u2212 / +'], ['Num 8 / 2', 'Altitude + / \u2212'], ['Num 9 / 7', 'Speed + / \u2212'],
+    ['Num 3 / 1', 'Vertical speed + / \u2212'], ['Num 5', 'LOC (localiser) mode'], ['Num 0', 'APPR (approach) mode'],
+    ['Num .', 'Navigation display range 10-20-40-80 nm'],
   ] },
   { group: 'Simulator', rows: [
     ['P / Esc', 'Pause'], ['R', 'Reset flight'], ['C', 'Cycle camera'], ['H / F1', 'This help'],
-    ['N', 'Mute sound'], ['U', 'Toggle HUD'], ['I', 'Toggle instrument panel'], ['G', 'Mouse yoke on / off'],
+    ['N', 'Mute sound'], ['U', 'Toggle HUD'], ['I', 'Toggle instrument panel'], ['J', 'Mouse yoke on / off'],
   ] },
   { group: 'Gamepad', rows: [
-    ['Left stick', 'Roll / pitch'], ['Triggers / right stick X', 'Rudder'], ['Right stick Y', 'Throttle'],
-    ['LB / RB', 'Flaps up / down'], ['A', 'Brakes'], ['D-pad ↑↓ / ←→', 'Trim / mixture'],
-    ['Y / X / Start / Back', 'Camera / help / pause / reset'],
+    ['Left stick', 'Roll / pitch'], ['Triggers / right stick X', 'Rudder / nose-wheel'], ['Right stick Y', 'Throttle'],
+    ['LB / RB', 'Flaps up / down (detent)'], ['A', 'Brakes'], ['B', 'Gear'], ['L3 / R3 (hold)', 'Speedbrake / reverse thrust'],
+    ['D-pad \u2191\u2193 / \u2190\u2192', 'Trim / mixture'], ['Y / X / Start', 'Camera / help / pause'],
+    ['Back (tap)', 'Reset flight'], ['Back + A / B / X / Y', 'AP / A-THR / FD / ND range'],
+    ['Back + D-pad', 'ALT \u00b1 / HDG \u00b1'], ['Back + LB / RB', 'Speed \u2212 / +'], ['Back + L3 / R3', 'Autobrake / arm spoilers'],
   ] },
 ];
 
@@ -75,6 +115,8 @@ export interface Tuning {
   reversalBoost: number;
   throttleRate: number; mixtureRate: number; trimRate: number;
   brakeAttack: number; brakeRelease: number;
+  /** Speedbrake lever slew (per second) and reverse-thrust demand slew. */
+  speedbrakeRate: number; reverseRate: number;
   flapDetents: number[];
   padDeadzone: number; padExpo: number; padSmoothTau: number;
   padTriggerDeadzone: number; padThrottleRate: number;
@@ -87,6 +129,7 @@ export const DEFAULT_TUNING: Tuning = {
   reversalBoost: 2.0,
   throttleRate: 0.4, mixtureRate: 0.35, trimRate: 0.1,
   brakeAttack: 3.5, brakeRelease: 8,
+  speedbrakeRate: 2.5, reverseRate: 3,
   flapDetents: [0, 1 / 3, 2 / 3, 1],
   padDeadzone: 0.1, padExpo: 0.35, padSmoothTau: 0.03,
   padTriggerDeadzone: 0.06, padThrottleRate: 0.6,
@@ -167,6 +210,33 @@ export function stepFlapDetent(cmd: number, dir: 1 | -1, detents: readonly numbe
   return detents[clamp(idx + dir, 0, detents.length - 1)];
 }
 
+/** Lever positions (0..1) of an n-detent flap lever: detent i sits at i/(n-1). */
+export function flapDetentPositions(n: number): number[] {
+  const k = Math.max(1, Math.round(n));
+  if (k === 1) return [0];
+  return Array.from({ length: k }, (_, i) => i / (k - 1));
+}
+/** Index of the detent nearest to a lever command. */
+export function flapDetentIndex(cmd: number, detents: readonly number[]): number {
+  let idx = 0, best = Infinity;
+  for (let i = 0; i < detents.length; i++) { const e = Math.abs(detents[i] - cmd); if (e < best) { best = e; idx = i; } }
+  return idx;
+}
+/** Step the speedbrake lever in quarters (dir +1 = extend). */
+export function stepSpeedbrake(lever: number, dir: 1 | -1): number {
+  return clamp(Math.round((lever + dir * 0.25) * 4) / 4, 0, 1);
+}
+/** Autobrake selector: OFF -> 1 -> 2 -> 3 (MAX) -> OFF. */
+export function nextAutobrake(cur: 0 | 1 | 2 | 3): 0 | 1 | 2 | 3 {
+  return ((cur + 1) % 4) as 0 | 1 | 2 | 3;
+}
+/** Toggle one engine's fuel cut-off in a (copied) array sized for `n` engines. */
+export function toggleEngineCut(cut: readonly boolean[], i: number, n: number): boolean[] {
+  const out = Array.from({ length: n }, (_, k) => !!cut[k]);
+  if (i >= 0 && i < n) out[i] = !out[i];
+  return out;
+}
+
 /** code -> list of tags for quick dispatch of single key events. */
 export function buildActionLookup(map: KeyMap): Map<string, Action> {
   const m = new Map<string, Action>();
@@ -181,6 +251,7 @@ export function allMappedKeys(map: KeyMap): Set<string> {
   for (const a of Object.values(map.axes)) { add(a.neg); add(a.pos); }
   add(map.throttleUp); add(map.throttleDown); add(map.mixtureRich); add(map.mixtureLean);
   add(map.brakes); add(map.trimUp); add(map.trimDown); add(map.flapsDown); add(map.flapsUp);
+  add(map.speedbrakeHold); add(map.speedbrakeUp); add(map.speedbrakeDown); add(map.reverse); add(map.tillerLeft); add(map.tillerRight);
   Object.keys(map.throttleSet).forEach((k) => s.add(k));
   Object.values(map.actions).forEach(add);
   return s;
@@ -203,6 +274,10 @@ export interface PadReading {
   throttleRate: number;
   brakes: boolean;
   trimUp: boolean; trimDown: boolean; mixtureRich: boolean; mixtureLean: boolean;
+  /** L3 / R3 held (unshifted): speedbrake and reverse thrust. */
+  speedbrake: boolean; reverse: boolean;
+  /** Back button held: selects the autopilot / FCU layer. */
+  shift: boolean;
   /** Button indices currently down (for edge detection by the caller). */
   down: Set<number>;
 }
@@ -215,6 +290,7 @@ export function readGamepad(pad: PadLike, t: Pick<Tuning, 'padDeadzone' | 'padEx
   };
   const down = new Set<number>();
   for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i]?.pressed) down.add(i);
+  const shift = down.has(PAD_BUTTON.BACK);
   const trig = (i: number) => applyDeadzone(btn(i), t.padTriggerDeadzone);
   const rudder = clamp(trig(PAD_BUTTON.RT) - trig(PAD_BUTTON.LT) + shapeAxis(ax(2), t.padDeadzone, t.padExpo), -1, 1);
   return {
@@ -222,14 +298,48 @@ export function readGamepad(pad: PadLike, t: Pick<Tuning, 'padDeadzone' | 'padEx
     elevator: shapeAxis(ax(1), t.padDeadzone, t.padExpo), // stick pulled back (+1) = nose up
     rudder,
     throttleRate: -applyDeadzone(ax(3), 0.15),
-    brakes: down.has(PAD_BUTTON.A),
-    trimUp: down.has(PAD_BUTTON.UP), trimDown: down.has(PAD_BUTTON.DOWN),
-    mixtureRich: down.has(PAD_BUTTON.RIGHT), mixtureLean: down.has(PAD_BUTTON.LEFT),
+    brakes: down.has(PAD_BUTTON.A) && !shift,
+    trimUp: down.has(PAD_BUTTON.UP) && !shift, trimDown: down.has(PAD_BUTTON.DOWN) && !shift,
+    mixtureRich: down.has(PAD_BUTTON.RIGHT) && !shift, mixtureLean: down.has(PAD_BUTTON.LEFT) && !shift,
+    speedbrake: down.has(PAD_BUTTON.L3) && !shift, reverse: down.has(PAD_BUTTON.R3) && !shift, shift,
     down,
   };
 }
 
-/** Pad button edge -> action / flap step. */
+/** Pad button edge -> action (unshifted layer). RB / LB step the flaps. */
 export const PAD_ACTIONS: Partial<Record<number, Action>> = {
-  [PAD_BUTTON.Y]: 'camera', [PAD_BUTTON.START]: 'pause', [PAD_BUTTON.BACK]: 'reset', [PAD_BUTTON.X]: 'help',
+  [PAD_BUTTON.Y]: 'camera', [PAD_BUTTON.START]: 'pause', [PAD_BUTTON.X]: 'help', [PAD_BUTTON.B]: 'gearToggle',
 };
+/** With Back held: autopilot / FCU layer. */
+export const PAD_SHIFT_ACTIONS: Partial<Record<number, Action>> = {
+  [PAD_BUTTON.A]: 'apToggle', [PAD_BUTTON.B]: 'athrToggle', [PAD_BUTTON.X]: 'fdToggle', [PAD_BUTTON.Y]: 'ndRange',
+  [PAD_BUTTON.UP]: 'altInc', [PAD_BUTTON.DOWN]: 'altDec', [PAD_BUTTON.LEFT]: 'hdgDec', [PAD_BUTTON.RIGHT]: 'hdgInc',
+  [PAD_BUTTON.RB]: 'spdInc', [PAD_BUTTON.LB]: 'spdDec', [PAD_BUTTON.START]: 'locToggle', [PAD_BUTTON.L3]: 'autobrake', [PAD_BUTTON.R3]: 'spoilerArm',
+};
+
+/**
+ * Rising-edge decoding of the pad buttons. Back is a shift key: tapped on its own it resets the flight (on release),
+ * held it switches the face buttons / D-pad to the autopilot layer.
+ */
+export function padEdges(down: ReadonlySet<number>, prev: ReadonlySet<number>, shiftUsed: boolean): { actions: Action[]; flap: -1 | 0 | 1; shiftUsed: boolean } {
+  const actions: Action[] = [];
+  let flap: -1 | 0 | 1 = 0;
+  const shift = down.has(PAD_BUTTON.BACK);
+  for (const b of down) {
+    if (prev.has(b) || b === PAD_BUTTON.BACK) continue;
+    if (shift) {
+      const a = PAD_SHIFT_ACTIONS[b];
+      if (a) { actions.push(a); shiftUsed = true; }
+    } else {
+      const a = PAD_ACTIONS[b];
+      if (a) actions.push(a);
+      else if (b === PAD_BUTTON.RB) flap = 1;
+      else if (b === PAD_BUTTON.LB) flap = -1;
+    }
+  }
+  if (prev.has(PAD_BUTTON.BACK) && !down.has(PAD_BUTTON.BACK)) {
+    if (!shiftUsed) actions.push('reset');
+    shiftUsed = false;
+  }
+  return { actions, flap, shiftUsed };
+}

@@ -1,9 +1,11 @@
 import type { ControlInputs } from '../contract';
 import { DEFAULT_CONTROLS } from '../contract';
+import { aircraftInfo } from '../aircraft/catalog';
+import type { AircraftId } from '../aircraft/catalog';
 import {
-  Action, DEFAULT_KEYMAP, DEFAULT_TUNING, KeyMap, Tuning, PAD_ACTIONS, PAD_BUTTON,
-  allMappedKeys, anyPressed, buildActionLookup, clamp, keyDirection, lowPass, readGamepad, shapeAxis,
-  stepFlapDetent, stepKeyAxis, stepLever, approach, PadReading,
+  Action, DEFAULT_KEYMAP, DEFAULT_TUNING, ENGINE_CUT_ACTIONS, KeyMap, MENU_ACTIONS, REPEAT_ACTIONS, Tuning,
+  allMappedKeys, anyPressed, buildActionLookup, clamp, flapDetentIndex, flapDetentPositions, keyDirection, lowPass, nextAutobrake,
+  padEdges, readGamepad, shapeAxis, stepFlapDetent, stepKeyAxis, stepLever, stepSpeedbrake, approach, toggleEngineCut, PadReading,
 } from './mapping';
 
 export type { Action, KeyMap, Tuning } from './mapping';
@@ -14,6 +16,10 @@ export interface InputOptions {
   tuning?: Partial<Tuning>;
   /** Element receiving mouse-yoke movement (default window). */
   target?: Window | HTMLElement;
+  /** Number of flap-lever detents of the aircraft (F / V step through them; output = i / (n - 1)). */
+  flapDetents?: number;
+  /** Configure for an aircraft from the catalog (flap detents, engine count, retractable gear). */
+  aircraft?: AircraftId;
 }
 
 export interface Input {
@@ -28,6 +34,10 @@ export interface Input {
   setEnabled(on: boolean): void;
   setMouseYoke(on: boolean): void;
   readonly mouseYoke: boolean;
+  /** Reconfigure for another aircraft: flap detent count, engine count (cut switches), retractable gear. Resets the levers. */
+  setAircraft(id: AircraftId): void;
+  /** Index of the flap detent currently selected on the lever. */
+  readonly flapDetentIndex: number;
   readonly gamepadConnected: boolean;
 }
 
@@ -40,6 +50,8 @@ const isTyping = (t: EventTarget | null): boolean => {
 export function createInput(options: InputOptions = {}): Input {
   const keymap = options.keymap ?? DEFAULT_KEYMAP;
   const tune: Tuning = { ...DEFAULT_TUNING, ...options.tuning };
+  let nEngines = 2;
+  let retractable = true;
   const lookup = buildActionLookup(keymap);
   const mapped = allMappedKeys(keymap);
   const pressed = new Set<string>();
@@ -48,8 +60,10 @@ export function createInput(options: InputOptions = {}): Input {
   const target: Window | HTMLElement | null = options.target ?? (hasWindow ? window : null);
 
   // smoothed state
-  const s = { ...DEFAULT_CONTROLS };
-  const kbState = { elevator: 0, aileron: 0, rudder: 0 };
+  const s: ControlInputs = { ...DEFAULT_CONTROLS, nwSteer: 0, engineCut: [] };
+  let sbLever = 0;          // stepped speedbrake lever (the Z key adds a momentary FULL on top)
+  let padShiftUsed = false;
+  const kbState = { elevator: 0, aileron: 0, rudder: 0, tiller: 0 };
   const padSm = { ail: 0, ele: 0, rud: 0 };
   const mouseSm = { x: 0, y: 0 };
   const mouseRaw = { x: 0, y: 0 };
@@ -63,6 +77,28 @@ export function createInput(options: InputOptions = {}): Input {
 
   const flaps = (dir: 1 | -1) => { s.flaps = stepFlapDetent(s.flaps, dir, tune.flapDetents); };
 
+  function configure(n: { flapDetents?: number; engines?: number; retractable?: boolean }): void {
+    if (n.flapDetents !== undefined) tune.flapDetents = flapDetentPositions(n.flapDetents);
+    if (n.engines !== undefined) nEngines = Math.max(1, Math.min(4, n.engines));
+    if (n.retractable !== undefined) retractable = n.retractable;
+    s.engineCut = Array.from({ length: nEngines }, () => false);
+    s.flaps = 0; s.gear = 1; sbLever = 0; s.speedbrake = 0; s.speedbrakeArmed = false; s.reverse = 0; s.autobrake = 0;
+  }
+  if (options.aircraft) { const i = aircraftInfo(options.aircraft); configure({ flapDetents: i.flapDetentsDeg.length, engines: i.engines, retractable: i.retractableGear }); }
+  else configure({ flapDetents: options.flapDetents });
+
+  /** Internal handling of the discrete actions that change the control state. */
+  function applyAction(act: Action): void {
+    switch (act) {
+      case 'gearToggle': if (retractable) s.gear = (s.gear ?? 1) > 0.5 ? 0 : 1; break;
+      case 'spoilerArm': s.speedbrakeArmed = !s.speedbrakeArmed; break;
+      case 'autobrake': s.autobrake = nextAutobrake(s.autobrake ?? 0); break;
+      case 'engineCut1': case 'engineCut2': case 'engineCut3': case 'engineCut4':
+        s.engineCut = toggleEngineCut(s.engineCut ?? [], ENGINE_CUT_ACTIONS.indexOf(act), nEngines); break;
+      default: break;
+    }
+  }
+
   const onKeyDown = (e: Event) => {
     const ev = e as KeyboardEvent;
     if (isTyping(ev.target)) return;
@@ -74,12 +110,13 @@ export function createInput(options: InputOptions = {}): Input {
     if (act && mods) return;
     if (ev.altKey || ev.metaKey) return;
     ev.preventDefault();
-    if (!enabled) { if (act && !ev.repeat) emit(act); return; }
+    if (!enabled) { if (act && !ev.repeat && MENU_ACTIONS.has(act)) emit(act); return; }
     const first = !pressed.has(code);
     pressed.add(code);
     if (act) {
-      if (!ev.repeat || act === 'baroUp' || act === 'baroDown') {
+      if (!ev.repeat || REPEAT_ACTIONS.has(act)) {
         if (act === 'mouse') mouseYoke = !mouseYoke;
+        applyAction(act);
         emit(act);
       }
       return;
@@ -87,6 +124,8 @@ export function createInput(options: InputOptions = {}): Input {
     if (first && !ev.repeat) {
       if (keymap.flapsDown.includes(code)) flaps(1);
       else if (keymap.flapsUp.includes(code)) flaps(-1);
+      else if (keymap.speedbrakeUp.includes(code)) sbLever = stepSpeedbrake(sbLever, 1);
+      else if (keymap.speedbrakeDown.includes(code)) sbLever = stepSpeedbrake(sbLever, -1);
       else if (code in keymap.throttleSet) s.throttle = keymap.throttleSet[code];
     }
   };
@@ -140,6 +179,7 @@ export function createInput(options: InputOptions = {}): Input {
       rudder: stepKeyAxis(kbState.rudder, keyDirection(held, keymap.axes.rudder.neg, keymap.axes.rudder.pos), dt, tune.keyAttack.rudder, tune.keyCentre.rudder, tune.reversalBoost),
     };
     kbState.elevator = kb.elevator; kbState.aileron = kb.aileron; kbState.rudder = kb.rudder;
+    kbState.tiller = stepKeyAxis(kbState.tiller, keyDirection(held, keymap.tillerLeft, keymap.tillerRight), dt, tune.keyAttack.rudder, tune.keyCentre.rudder, tune.reversalBoost);
 
     // ---- gamepad
     let pad: PadReading | null = null;
@@ -147,16 +187,14 @@ export function createInput(options: InputOptions = {}): Input {
     if (gp) {
       padConnected = true;
       pad = readGamepad(gp, tune);
-      for (const b of pad.down) {
-        if (padPrev.has(b)) continue;
-        const act = PAD_ACTIONS[b];
-        if (act) emit(act);
-        else if (b === PAD_BUTTON.RB) flaps(1);
-        else if (b === PAD_BUTTON.LB) flaps(-1);
-      }
+      const edges = padEdges(pad.down, padPrev, padShiftUsed);
+      padShiftUsed = edges.shiftUsed;
+      if (edges.flap) flaps(edges.flap);
+      for (const a of edges.actions) { applyAction(a); emit(a); }
       padPrev = pad.down;
     } else {
       padPrev = new Set();
+      padShiftUsed = false;
     }
     padBase = pad ?? { throttleRate: 0 };
     padSm.ail = lowPass(padSm.ail, pad ? pad.aileron : 0, dt, tune.padSmoothTau);
@@ -180,7 +218,14 @@ export function createInput(options: InputOptions = {}): Input {
     s.elevator = clamp(kb.elevator + padSm.ele + mouseSm.y, -1, 1);
     s.aileron = clamp(kb.aileron + padSm.ail + mouseSm.x, -1, 1);
     s.rudder = clamp(kb.rudder + padSm.rud, -1, 1);
-    return { ...s };
+
+    // ---- airliner levers
+    const sbHold = anyPressed(held, keymap.speedbrakeHold) || !!pad?.speedbrake;
+    s.speedbrake = approach(s.speedbrake ?? 0, Math.max(sbLever, sbHold ? 1 : 0), tune.speedbrakeRate * dt);
+    const revHold = anyPressed(held, keymap.reverse) || !!pad?.reverse;
+    s.reverse = approach(s.reverse ?? 0, revHold ? 1 : 0, tune.reverseRate * dt);
+    s.nwSteer = clamp(s.rudder + kbState.tiller, -1, 1);
+    return { ...s, engineCut: [...(s.engineCut ?? [])] };
   }
   return {
     poll,
@@ -199,8 +244,10 @@ export function createInput(options: InputOptions = {}): Input {
       pressed.clear();
     },
     reset(over) {
-      Object.assign(s, DEFAULT_CONTROLS, over);
-      kbState.elevator = kbState.aileron = kbState.rudder = 0;
+      Object.assign(s, DEFAULT_CONTROLS, { nwSteer: 0 }, over);
+      s.engineCut = over?.engineCut ? [...over.engineCut] : Array.from({ length: nEngines }, () => false);
+      sbLever = over?.speedbrake ?? 0;
+      kbState.elevator = kbState.aileron = kbState.rudder = kbState.tiller = 0;
       padSm.ail = padSm.ele = padSm.rud = 0;
       mouseSm.x = mouseSm.y = 0;
       pressed.clear();
@@ -209,5 +256,10 @@ export function createInput(options: InputOptions = {}): Input {
     setMouseYoke(on) { mouseYoke = on; },
     get mouseYoke() { return mouseYoke; },
     get gamepadConnected() { return padConnected; },
+    setAircraft(id) {
+      const i = aircraftInfo(id);
+      configure({ flapDetents: i.flapDetentsDeg.length, engines: i.engines, retractable: i.retractableGear });
+    },
+    get flapDetentIndex() { return flapDetentIndex(s.flaps, tune.flapDetents); },
   };
 }
