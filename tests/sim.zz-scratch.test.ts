@@ -1,12 +1,14 @@
 import { it } from 'vitest';
-import { onRunway, takeoff, FLAT, KT, DEG, FPM } from './simHelpers';
-import { performanceNumbers } from '../src/sim';
+import { onRunway, fly, ctl, holdHeading, FLAT, KT, DEG } from './simHelpers';
 it('scratch', () => {
-  for (const [id, m, vr, det, pit] of [['corvid-n200', 70000, 145, 1, 15], ['albatross-w300', 230000, 158, 2, 12], ['kestrel-t70', 22000, 108, 1, 9]] as const) {
-    const P = performanceNumbers(id, m);
-    const fm = onRunway(id, m);
-    const r = takeoff(fm, vr, det, pit, 150, { atKias: vr - 8, engine: 1 }, P.v2 + 2);
+  const fm = onRunway('kestrel-t70', 22000);
+  const c = ctl({ throttle: 1, flaps: 0.5 });
+  let failed = false, out = '';
+  fly(fm, c, 40, (t) => {
     const d = fm.flightData(FLAT);
-    console.log(id, 'OEI', JSON.stringify(r, (k, v) => typeof v === 'number' ? +v.toFixed(1) : v), 'grad %', (100 * d.verticalSpeed / d.tas).toFixed(2), 'beta', (d.sideslip / DEG).toFixed(2), 'roll', (d.roll / DEG).toFixed(1), 'hdg', (d.heading / DEG).toFixed(1), 'dr', (fm.diagnostics.dr / DEG).toFixed(1), 'x', fm.state.position.x.toFixed(1));
-  }
+    holdHeading(fm, c);
+    if (!failed && d.ias / KT > 100) { fm.failEngine(1); failed = true; }
+    if (failed && Math.round(t * 120) % 30 === 0) out += `\n t${t.toFixed(2)} ias ${(d.ias / KT).toFixed(0)} hdg ${(((d.heading / DEG) + 180) % 360 - 180).toFixed(2)} x ${fm.state.position.x.toFixed(2)} rud ${c.rudder.toFixed(2)} dr ${(fm.diagnostics.dr / DEG).toFixed(1)} steer ${(fm.diagnostics.steer / DEG).toFixed(1)} r ${(fm.state.angularVelocity.y / DEG).toFixed(2)} b ${(d.sideslip / DEG).toFixed(1)} T ${fm.engines.map(e => (e.force / 1000).toFixed(1)).join('/')} loads ${fm.diagnostics.gearLoad.map(x => (x / 1000).toFixed(0)).join('/')}`;
+  });
+  console.log('k' + out);
 });

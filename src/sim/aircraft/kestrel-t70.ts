@@ -29,7 +29,7 @@ export const KESTREL_T70 = buildAirliner(info, {
     CmStall: -0.25, CmTuck: 1.0, CLde: -0.40, CLih: -0.40,
     CYb: -0.9, CYdr: -0.22,
     Clb: -0.12, ClbCL: -0.03, Clp: -0.50, Clr0: 0.05, Clda: 0.13, Cldr: -0.02, ClSpoiler: 0.06,
-    Cnb: 0.12, Cnr: -0.25, CnpCL: -0.125, Cnda: -0.015, Cndr: 0.11, CnSpoiler: 0.008,
+    Cnb: 0.12, Cnr: -0.25, CnpCL: -0.125, Cnda: -0.015, Cndr: 0.14, CnSpoiler: 0.008,
     buffetGain: 0.6,
   },
   ctl: {

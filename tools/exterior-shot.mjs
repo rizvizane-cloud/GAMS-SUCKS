@@ -23,7 +23,7 @@ for (const [ac, k] of [['corvid-n200', 1], ['albatross-w300', 1.75], ['kestrel-t
   add(`ext-${tag}-nosegear`, `ac=${ac}&x=${d(7)}&y=${d(1.4)}&z=${d(-17)}&la=0,${d(-1.5)},${d(-11)}&fov=45&n1=0`);
   add(`ext-${tag}-landing`, `ac=${ac}&air=1&ay=60&flaps=1&spoil=0.6&gear=1&x=${d(-30)}&y=${d(60+8)}&z=${d(-32)}&la=0,${d(2)},${d(-2)}&fov=36&n1=60&ail=0.5&el=0.3&spd=70`);
   add(`ext-${tag}-wing`, `ac=${ac}&flaps=1&spoil=1&x=${d(-26)}&y=${d(7)}&z=${d(-4)}&la=${d(-10)},${d(0)},${d(2)}&fov=44&n1=0`);
-  add(`ext-${tag}-retract`, `ac=${ac}&air=1&ay=60&gear=0.5&x=${d(-22)}&y=${d(60-4)}&z=${d(-18)}&la=0,${d(60-2)},${d(-4)}&fov=44&n1=60&spd=70`);
+  add(`ext-${tag}-retract`, `ac=${ac}&air=1&ay=60&gear=0.5&x=${d(-22)}&y=${d(60-4)}&z=${d(-18)}&la=0,${d(-2)},${d(-4)}&fov=44&n1=60&spd=70`);
   add(`ext-${tag}-night`, `ac=${ac}&night=1&n1=25&x=${d(-40)}&y=${d(8)}&z=${d(-44)}&la=0,${d(2)},${d(-2)}&fov=34&st=0.03`);
 }
 add('ext-corvid-rev', 'ac=corvid-n200&rev=1&spoil=1&spd=40&x=-14&y=2.2&z=-14&la=-5.8,-1.2,-3&fov=44&n1=70');

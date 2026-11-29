@@ -137,7 +137,8 @@ export function takeoff(fm: AirlinerFlightModel, vr: number, flapDetent: number,
     if (enginesFail && !failed && ias >= enginesFail.atKias) { fm.failEngine(enginesFail.engine); failed = true; }
     if (rotKias === 0 && ias >= vr) { rotKias = ias; theta = d.pitch; }
     if (rotKias > 0) {
-      theta = Math.min(pitchDeg * DEG, theta + 3 * DEG * DT);
+      const lim = fm.state.onGround ? Math.min(pitchDeg, fm.data.tailStrikeDeg - 2) : pitchDeg;
+      theta = Math.min(lim * DEG, theta + 3 * DEG * DT);
       if (lift !== null && climbKias !== undefined && d.altitudeAGL > 15) {
         if (!sh) sh = makeSpeedOnPitch(fm, climbKias);
         sh(c);
