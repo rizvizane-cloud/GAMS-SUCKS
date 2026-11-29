@@ -594,11 +594,12 @@ void main(){
     crop *= 0.86 + 0.28 * fh3;
     float rowCoord = (sCoord + sOff) * (ori > 0.5 ? 1.0 : 1.0);
     float rows = sin((ori > 0.5 ? P.x : P.z) * 7.2 * (0.9 + 0.2 * fh2) + fh2 * 40.0);
-    float rowAmp = (1.0 - smoothstep(40.0, 320.0, dist)) * mix(0.16, 0.5, isPlough);
+    float rowPer = 0.87 / (0.9 + 0.2 * fh2);
+    float rowAmp = (1.0 - smoothstep(40.0, 320.0, dist)) * mix(0.16, 0.5, isPlough) * (1.0 - smoothstep(0.12 * rowPer, 0.42 * rowPer, pw));
     crop *= 1.0 + rowAmp * rows;
     // tractor lines (tramlines)
     float tram = 1.0 - smoothstep(0.05, 0.05 + pw, abs(fract((ori > 0.5 ? P.x : P.z) / 24.0) - 0.5) * 24.0 - 11.8);
-    crop *= 1.0 - 0.15 * tram * (1.0 - smoothstep(40.0, 400.0, dist)) * (1.0 - isPlough);
+    crop *= 1.0 - 0.15 * tram * (1.0 - smoothstep(40.0, 400.0, dist)) * (1.0 - isPlough) * (1.0 - smoothstep(0.5, 2.0, pw));
     // machinery stripes (mowing / drilling / ploughing lines), visible out to a km or two
     {
       float wl = (ori > 0.5 ? 1.0 : 1.0) * mix(9.0, 26.0, fh2);

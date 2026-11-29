@@ -36,7 +36,7 @@ const SHOTS = {
   jet_close: 'x=640&z=130&agl=5&yaw=-8&pitch=3&sun=32&saz=210',
   carpark: 'x=830&z=-60&agl=45&yaw=250&pitch=-18&sun=32&saz=210',
   pylons: 'x=1800&z=11900&agl=35&yaw=-82&pitch=-2&sun=35&saz=150',
-  farmstead: 'x=2400&z=2930&agl=22&yaw=-20&pitch=-4&sun=35&saz=150',
+  farmstead: 'x=2400&z=2930&agl=14&yaw=42&pitch=-3&sun=35&saz=150',
   country_300: 'x=6000&z=8000&agl=300&yaw=25&pitch=-12&sun=35&saz=140',
   country_3000: 'x=8000&z=12000&agl=3000&yaw=20&pitch=-20&sun=40&saz=140',
   mountains_low: 'x=9000&y=3600&z=-14000&yaw=-20&pitch=-14&sun=8&saz=100&fog=0.000028',

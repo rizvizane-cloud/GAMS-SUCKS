@@ -239,7 +239,7 @@ function underCell(hf: Heightfield, ci: number, cj: number, seed: number) {
         if (nrm.y < 0.8) continue;
         const f = hf.forestAt(x, z, h, nrm.y);
         if (hf.urbanAt(x, z) > 0.1) continue;
-        const dens = 0.06 + 0.55 * f + 0.12 * hf.moistAt(x, z, h);
+        const dens = 0.025 + 0.55 * f + 0.05 * hf.moistAt(x, z, h);
         if (hash01(ga, gb, seed + 23) > dens) continue;
         if (pavementSDF(x, z) < 60) continue;
         const sc = 0.7 + 1.2 * hash01(ga, gb, seed + 24);

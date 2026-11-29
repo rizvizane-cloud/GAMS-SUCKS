@@ -11,6 +11,7 @@ try {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   for (const s of shots) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE ERROR:', m.text().slice(0, 300)); });
     page.on('pageerror', (e) => console.log('pageerror', String(e).slice(0, 300)));
     await page.goto(`http://localhost:${PORT}/?${s.q}`);
     await wait(s.wait ?? 40000);
