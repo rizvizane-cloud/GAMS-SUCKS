@@ -43,7 +43,7 @@ try {
     const t0 = Date.now();
     await page.goto(`http://localhost:${PORT}/tools/world-test.html?${qs}&w=${W}&h=${H}`);
     try {
-      await page.waitForFunction('window.__ready === true', null, { timeout: 120000, polling: 500 });
+      await page.waitForFunction('window.__ready === true', null, { timeout: 240000, polling: 500 });
     } catch (e) { console.log('  timeout waiting for ready; stats', JSON.stringify(await page.evaluate('window.__stats'))); }
     await new Promise((r) => setTimeout(r, 1500));
     const stats = await page.evaluate('JSON.stringify(window.__stats)');

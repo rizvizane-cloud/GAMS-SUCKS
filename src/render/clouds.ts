@@ -63,6 +63,10 @@ uniform float uTime;
 uniform int uSteps;
 uniform float uSigma;
 uniform vec3 uWindOffset;
+uniform float uFrame;
+uniform float uDark;        // storm darkening 0..1
+uniform float uSigmaScale;  // extinction multiplier
+uniform float uFlash;       // lightning illumination (light units)
 ${ATMO_CONSTS_GLSL}
 #include <logdepthbuf_pars_fragment>
 
@@ -79,12 +83,16 @@ float density(vec3 q, vec3 R, float seed, bool detail){
   env *= 1.0 - 0.28 * smoothstep(0.2, 1.0, u.y) * (1.0 - rr); // slightly thinner towards the top
   vec3 np = q / 1150.0 + vec3(seed * 13.7, seed * 5.3, seed * 9.1) + vec3(uTime * 0.0045, 0.0, uTime * 0.0021);
   vec4 nz = texture(tNoise, np);
-  float shape = env * 1.55 + (nz.r - 0.5) * 1.8 - 0.55;
+  // billowing lobes: a second octave of the base shape, stronger towards the (cauliflower) top
+  float lobe = texture(tNoise, np * 2.31 + vec3(0.37, 0.11, 0.73)).r;
+  float shape = env * 1.55 + (nz.r - 0.5) * 1.55 + (lobe - 0.5) * 0.70 * (0.45 + 0.55 * smoothstep(-0.3, 0.8, u.y)) - 0.55;
   float d = clamp(shape * 1.5, 0.0, 1.0);
   if (detail && d > 0.0){
     vec4 nd = texture(tNoise, np * 3.7 + vec3(0.0, uTime * 0.006, 0.0));
     float det = nd.g * 0.52 + nd.b * 0.30 + nd.a * 0.18;
-    float erode = (1.0 - det) * (0.5 + 0.35 * (1.0 - d));
+    // wispy fine erosion concentrated on the rim (low density) keeps silhouettes ragged instead of smooth blobs
+    float fine = texture(tNoise, np * 9.3 + vec3(uTime * 0.01, 0.0, 0.0)).a;
+    float erode = (1.0 - det) * (0.5 + 0.35 * (1.0 - d)) + (1.0 - fine) * 0.22 * (1.0 - d);
     d = clamp((d - erode * 0.55) / (1.0 - erode * 0.55 + 1e-3), 0.0, 1.0);
     d = d * d * (3.0 - 2.0 * d) * 0.35 + d * 0.65;
   }
@@ -105,8 +113,11 @@ void main(){
   float t0 = max((-b - sq) / a, 0.0), t1 = (-b + sq) / a;
   if (t1 <= 0.0) discard;
   float len = t1 - t0;
-  float dt = len / float(uSteps);
-  float jitter = ign(gl_FragCoord.xy);
+  float camDist = distance(ro, vCenter);
+  int nSteps = max(8, int(float(uSteps) * mix(1.0, 0.62, smoothstep(12000.0, 32000.0, camDist))));
+  float dt = len / float(nSteps);
+  // temporally varying dither (the post stack's TAA integrates it away; no static speckle pattern)
+  float jitter = ign(gl_FragCoord.xy + vec2(5.588, 3.17) * uFrame);
   float t = t0 + dt * jitter;
 
   vec3 sun = normalize(uSunDir);
@@ -114,15 +125,15 @@ void main(){
   float phase = 0.55 * hgPhase(mu, 0.62) + 0.30 * hgPhase(mu, -0.28) + 0.15 * (1.0 / (4.0 * PI));
   float seed = vCloud.x, dens = vCloud.y;
 
-  vec3 sunCol = uSunColor;
+  vec3 sunCol = uSunColor * (1.0 - 0.55 * uDark);
   float Tr = 1.0;
   vec3 acc = vec3(0.0);
   float tHit = -1.0;
-  float sigma = uSigma * dens;
+  float sigma = uSigma * dens * uSigmaScale;
   float lightStep = max(R.y * 0.16, 60.0);
 
   for (int i = 0; i < 64; i++){
-    if (i >= uSteps) break;
+    if (i >= nSteps) break;
     vec3 p = ro + rd * t;
     vec3 q = p - vCenter;
     float d = density(q, R, seed, true);
@@ -148,6 +159,8 @@ void main(){
       float hf = clamp(q.y / R.y * 0.5 + 0.5, 0.0, 1.0);
       vec3 amb = uAmbient * (0.22 + 0.95 * hf * hf) + uGroundBounce * (1.0 - hf) * 0.45;
       vec3 J = sunCol * atten * powder + amb * 1.35;
+      J += vec3(0.55, 0.66, 1.0) * uFlash * (0.35 + 0.65 * hf) * exp(-od * 0.05);   // lightning lights the cloud from within
+      J *= 1.0 - 0.28 * uDark * (1.0 - hf);                                          // storm bases are dark
       float stepT = exp(-ext * dt);
       acc += Tr * (1.0 - stepT) * J;
       if (tHit < 0.0 && Tr < 0.7) tHit = t;
@@ -218,6 +231,7 @@ export class CloudLayer {
         uSteps: { value: STEPS.high },
         uSigma: { value: 0.040 },
         uWindOffset: { value: new Vector3() },
+        uFrame: { value: 0 }, uDark: { value: 0 }, uSigmaScale: { value: 1 }, uFlash: { value: 0 },
       },
       transparent: true,
       depthWrite: false,
@@ -268,7 +282,14 @@ export class CloudLayer {
     return cloudShadowAt(x + this.origin.x, z + this.origin.y, groundY, this.sunDir, this.params, this.windX, this.windZ);
   }
 
-  update(dt: number, camera: Camera, atmo: AtmosphereState, fogColor: Color, fogDensity: number, groundBounce: Color) {
+  /** Weather look: storm darkening 0..1 and extinction multiplier. */
+  setWeatherLook(darken: number, density: number) {
+    this.material.uniforms.uDark.value = darken;
+    this.material.uniforms.uSigmaScale.value = density;
+  }
+
+  update(dt: number, camera: Camera, atmo: AtmosphereState, fogColor: Color, fogDensity: number, groundBounce: Color,
+    sunColor?: Color, ambient?: Color, flash = 0, frame = 0) {
     this.time += dt;
     this.windX += this.windSpeed.x * dt;
     this.windZ += this.windSpeed.y * dt;
@@ -276,8 +297,10 @@ export class CloudLayer {
     u.uTime.value = this.time;
     this.sunDir = [atmo.keyDir[0], atmo.keyDir[1], atmo.keyDir[2]];
     (u.uSunDir.value as Vector3).set(atmo.keyDir[0], atmo.keyDir[1], atmo.keyDir[2]);
-    (u.uSunColor.value as Color).setRGB(atmo.cloudSunColor[0], atmo.cloudSunColor[1], atmo.cloudSunColor[2]);
-    (u.uAmbient.value as Color).setRGB(atmo.cloudAmbient[0], atmo.cloudAmbient[1], atmo.cloudAmbient[2]);
+    if (sunColor) (u.uSunColor.value as Color).copy(sunColor); else (u.uSunColor.value as Color).setRGB(atmo.cloudSunColor[0], atmo.cloudSunColor[1], atmo.cloudSunColor[2]);
+    if (ambient) (u.uAmbient.value as Color).copy(ambient); else (u.uAmbient.value as Color).setRGB(atmo.cloudAmbient[0], atmo.cloudAmbient[1], atmo.cloudAmbient[2]);
+    u.uFrame.value = frame % 128;
+    u.uFlash.value = flash * 4.0;
     (u.uGroundBounce.value as Color).copy(groundBounce).multiplyScalar(0.3);
     (u.uFogColor.value as Color).copy(fogColor);
     u.uFogDensity.value = fogDensity;

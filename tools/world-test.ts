@@ -77,6 +77,7 @@ if (el < 0) { // crude night: dim lights, fog and sky
   fogColor.setRGB(0.05, 0.07, 0.12); skyMat.uniforms.top.value.setRGB(0.01, 0.02, 0.05);
 }
 
+if (q.has('vd')) world.setViewDistance(num('vd', 100000));
 if (q.has('nl')) world.setNightLights(num('nl', 0));
 if (q.has('wet')) world.setWeather(num('wet', 0));
 (window as any).__world = world;
@@ -104,7 +105,7 @@ function frame() {
   lastFrameMs = performance.now() - f0;
   const st = (world as any).stats?.();
   (window as any).__stats = st && { ...st, frames, frameMs: Math.round(lastFrameMs), calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
-  if (st && st.settled && st.vegPending === 0 && frames > 10) (window as any).__ready = true;
+  if (st && st.settled && st.vegPending === 0 && (st.cityPending ?? 0) === 0 && frames > 10) (window as any).__ready = true;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

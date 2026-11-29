@@ -93,9 +93,11 @@ if (view) {
   const a = model.views.find((v) => v.id === view);
   if (a) { model.group.updateMatrixWorld(true); const p = new THREE.Vector3(), qq = new THREE.Quaternion(); a.object.getWorldPosition(p); a.object.getWorldQuaternion(qq); camera.position.copy(p); camera.quaternion.copy(qq); camera.fov = a.fov; camera.updateProjectionMatrix(); }
 } else {
-  camera.position.set(num('x', 40), num('y', 12), num('z', 55));
+  // x/y/z and la are BODY-frame coordinates (origin at the CG), nose = -z
+  const gp = model.group.position;
+  camera.position.set(num('x', 40) + gp.x, num('y', 12) + gp.y, num('z', 55) + gp.z);
   const la = (params.get('la') ?? '0,2,0').split(',').map(parseFloat);
-  camera.lookAt(la[0], la[1] + (air ? num('ay', 120) : 0), la[2]);
+  camera.lookAt(la[0] + gp.x, la[1] + gp.y, la[2] + gp.z);
 }
 
 const steps = Math.max(2, num('n', 30));

@@ -404,7 +404,7 @@ export class PostPipeline {
       const m = this.meterMat.uniforms;
       m.tScene.value = color; m.tPrev.value = this.expRT[this.expCur].texture;
       m.uExposure.value = fi.exposure;
-      m.uAdapt.value = 1 - Math.exp(-(fi.insideAircraft ? 2.2 : 1.1) * fi.dt);
+      m.uAdapt.value = this.snapNext ? 1 : 1 - Math.exp(-(fi.insideAircraft ? 2.2 : 1.1) * fi.dt);
       m.uStrength.value = 0.55 * s.autoExposure;
       (m.uLimits.value as Vector2).set(fi.insideAircraft ? 0.65 : 0.8, fi.insideAircraft ? 2.4 : 1.45);
       m.uKey.value = fi.night > 0.5 ? 0.12 : 0.2;
@@ -416,7 +416,7 @@ export class PostPipeline {
 
     // ---- grade (smoothed so time-of-day changes never pop) ----
     const target = gradeFor({ sunElevDeg: fi.sunElevDeg, overcast: fi.overcast, fog: fi.fog, rain: fi.rain });
-    this.gradeSmooth = this.gradeSmooth ? lerpGrade(this.gradeSmooth, target, 1 - Math.exp(-2.5 * fi.dt)) : target;
+    this.gradeSmooth = this.gradeSmooth && !this.snapNext ? lerpGrade(this.gradeSmooth, target, 1 - Math.exp(-2.5 * fi.dt)) : target;
     this.grade = this.gradeSmooth;
 
     // ---- composite ----
@@ -452,6 +452,7 @@ export class PostPipeline {
     this.prevP.copy(this.P0); this.prevView.copy(view); this.prevPos.copy(camPos); this.hasPrev = true;
     this.histValid = useTaa;
     this.frameIndex++;
+    this.snapNext = false;
     void hw; void hh;
   }
 
@@ -467,6 +468,10 @@ export class PostPipeline {
     for (const m of [this.aoMat, this.aoBlurMat, this.resolveMat, this.downMat, this.upMat, this.sunMat, this.raysMat, this.dofMat, this.meterMat, this.compMat]) m.dispose();
     this.tri.dispose();
   }
+
+  private snapNext = false;
+  /** Skip eye-adaptation / grade smoothing on the next frame. */
+  snapAdaptation() { this.snapNext = true; }
 
   /** Current effective grade (for tests / debug UIs). */
   currentGrade(): GradeParams { return this.grade; }

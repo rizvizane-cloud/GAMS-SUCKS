@@ -42,8 +42,8 @@ export type Zone = (typeof Zone)[keyof typeof Zone];
 export function zoneOf(r1: number, core: number, kind: number): Zone {
   if (r1 < 0.06 && core < 0.7) return Zone.Park;
   if (r1 > 0.9 && core < 0.5 && core > 0.05 && kind >= 2) return Zone.Industrial;
-  if (kind >= 3 && core > 0.5) return Zone.Down;
-  if (kind >= 2 && core > 0.58) return Zone.Down;
+  if (kind >= 3 && core > 0.66) return Zone.Down;
+  if (kind >= 2 && core > 0.74) return Zone.Down;
   if (core > 0.3 && kind >= 2) return Zone.Mid;
   if (core > 0.45 && kind === 1) return Zone.Mid;
   return kind === 0 ? Zone.Village : Zone.Suburb;

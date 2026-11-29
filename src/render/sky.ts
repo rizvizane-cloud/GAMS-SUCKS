@@ -385,7 +385,6 @@ export function createSky(scene: Scene): Sky {
       // dome with the camera at the observer's altitude; no sun disc (the DirectionalLight supplies the highlight)
       envTarget = pmrem.fromScene(envScene, 0, 0.1, 10, { size: 128 });
       scene.environment = envTarget.texture;
-      scene.environmentIntensity = 1;
       prev?.dispose();
     },
     setShadowMapSize: (px) => sky.setShadowMapSize(px),
