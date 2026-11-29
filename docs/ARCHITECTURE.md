@@ -59,3 +59,39 @@ Spawn at (0, +700) heading 0 (south end of runway, facing north).
 
 ## Verification
 Unit tests (Vitest) for sim; headless Chromium (Playwright, SwiftShader) screenshots for rendering.
+
+---
+# Phase 2 — airliners, multiple POVs, graphics upgrade
+
+**Shared, integrator-owned files (agents READ, never edit):** `src/contract.ts`, `src/aircraft/catalog.ts`, `src/render/airliners/types.ts`, `src/main.ts`, `docs/`.
+If you believe a catalog number is wrong or the contract needs a field, say so in your final report; do not edit those files.
+
+## New aircraft (all ORIGINAL + FICTIONAL, made by "Open Skies Aerospace"; no real manufacturer/type/airline names, logos or liveries)
+`sparrow-gs1` (existing trainer), `corvid-n200` (narrowbody twin-jet), `albatross-w300` (widebody twin-jet), `kestrel-t70` (regional turboprop).
+Geometry, mass, speeds, gear layout, eye points and screen lists live in `src/aircraft/catalog.ts`. Body-frame origin = CG. Sim and render both use `gear[*].contact`.
+
+## Module ownership (disjoint)
+| Owner | Files |
+|---|---|
+| sim | `src/sim/**`, `tests/sim*.test.ts` — `createFlightModel(id?: AircraftId)`, per-aircraft data in `src/sim/aircraft/<id>.ts` |
+| exterior | `src/render/airliners/exterior.ts`, `src/render/airliners/exterior/**`, `tests/exterior*.test.ts`, `tools/exterior-*` — `buildAirlinerExterior(id): ExteriorModel` |
+| interior | `src/render/airliners/interior.ts`, `src/render/airliners/interior/**`, `src/render/aircraft.ts` (`buildAircraft(id?)` composition), `src/render/camera.ts`, `tests/interior*.test.ts`, `tools/interior-*` — `buildAirlinerInterior(id): InteriorModel`, camera views |
+| fx | existing top-level `src/render/*` EXCEPT `aircraft.ts`, `camera.ts`, `airliners/**` (renderer, sky, atmosphere, clouds, materials, shaders, new post-processing/shadows/weather), `tests/fx*.test.ts`, `tools/fx-*` |
+| world | `src/world/**`, `tests/world*.test.ts`, `tools/world-*` |
+| ui | `src/ui/**`, `src/input/**`, `tests/ui*.test.ts`, `tests/input*.test.ts`, `tools/ui-*` |
+Never edit a file you don't own; copy a helper into your own directory instead. No git commands. Don't run `npm install` (ask for a dependency in your report). Use your own Vite port when you start one (exterior 5301, interior 5302, ui 5303, fx 5304, world 5305) and kill it afterwards; pass `--strictPort`. `npx tsc --noEmit` may show errors in files other agents are editing right now; fix only your own.
+
+## Interior/exterior contract (see `src/render/airliners/types.ts`)
+Exterior `setInteriorView(true)` hides the fuselage hull + windscreen glass (keeps wings, tail, engines, gear, lights) so interior cameras see out through window openings cut in the interior's own opaque cabin/cockpit shell. `rig.insideAircraft` tells main which to call.
+
+## Runway & airports (world)
+`RUNWAY` becomes 3600 m x 45 m, heading 0, centred at the origin, elevation 120 m; flat plateau radius >= 4.5 km blending out by ~10 km. Spawn at the south end (z ~ +1700). `AIRPORTS: { id, name, x, z, headingRad, lengthM, widthM, elevationM }[]` lists the home airport plus a second one ~25-35 km away (fictional names).
+
+## Glass displays (ui -> render)
+`createGlassDisplays(id, opts?)` returns canvases keyed by `ScreenName`, sized per `SCREEN_PIXELS`; render maps them to `InteriorModel.screens[name]` meshes.
+
+## Shadows (fx <-> world)
+fx publishes `scene.userData.registerShadowReceiver(material)` if it adds cascaded shadows; world calls it (when present) for its custom materials.
+
+## Autopilot
+Phase 3 (integrator): `src/autopilot/` implements `AutopilotState` from the contract; ui only DISPLAYS it and emits actions.
