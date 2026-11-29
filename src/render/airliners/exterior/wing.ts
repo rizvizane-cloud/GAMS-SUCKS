@@ -91,6 +91,13 @@ class WingGeo {
       tc = lerp(tipSt.tc, wl.tc, t);
       twist = lerp(tipSt.twist * D2R, 0, Math.min(1, t * 2));
     }
+    // wing-root fillet: flare the section (longer chord, thicker) where it meets the fuselage
+    {
+      const R = spec.info.fuselageDiameterM / 2, dy = W.yRoot - spec.fus.yc;
+      const xj = Math.sqrt(Math.max(0.09, R * R - dy * dy));
+      const k = 1 - smooth(xj - 0.3, xj + 1.4, w);
+      if (k > 0) { sLE -= 0.06 * chord * k; chord *= 1 + 0.13 * k; tc *= 1 + 0.28 * k; }
+    }
     // elliptical tip rounding
     const wEnd = this.wMax, r = W.tipRound > 0 ? W.tipRound : (w > this.wMain ? 0.25 : 0);
     let g = 1;

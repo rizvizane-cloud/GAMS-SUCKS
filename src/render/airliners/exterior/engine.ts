@@ -38,13 +38,13 @@ function indexed(g: BufferGeometry): BufferGeometry {
   return g;
 }
 
-function bladeGeometry(r0: number, r1: number, cRoot: number, cTip: number, staggerRoot: number, staggerTip: number, sweep: number, thick: number, nSpan = 9, nChord = 7, bow = 0): BufferGeometry {
+function bladeGeometry(r0: number, r1: number, cRoot: number, cTip: number, staggerRoot: number, staggerTip: number, sweep: number, thick: number, nSpan = 9, nChord = 7, bow = 0, chordFn?: (t: number) => number): BufferGeometry {
   const loop = airfoilLoop(nChord, 0.035, 0.4, thick);
   const n = loop.length;
   return grid(n - 1, nSpan, (i, j) => {
     const t = j / nSpan;
     const r = lerp(r0, r1, t);
-    const c = lerp(cRoot, cTip, Math.pow(t, 0.9)) * (1 - 0.35 * t * t * t);
+    const c = chordFn ? chordFn(t) : lerp(cRoot, cTip, Math.pow(t, 0.9)) * (1 - 0.35 * t * t * t);
     const phi = lerp(staggerRoot, staggerTip, Math.pow(t, 0.85));
     const q = loop[i];
     const xa = (q.x - 0.45) * c, ya = q.y * c;
@@ -266,7 +266,7 @@ export function buildEngines(spec: Spec, m: EngineMats, wingSurface: (x: number,
       const hubR = 0.30;
       const nB = N.blades;
       const zProp = zOf(0.0) - 0.30;
-      const pb = bladeGeometry(hubR * 0.9, R, 0.30, 0.22, 1.20, 0.55, R * 0.10, 0.075, 12, 6, 0.02 * R);
+      const pb = bladeGeometry(hubR * 0.9, R, 0.30, 0.22, 1.20, 0.55, R * 0.10, 0.085, 12, 6, 0.02 * R, (t) => 0.30 + 0.24 * Math.sin(Math.PI * Math.min(1, t * 1.2)) * (1 - 0.25 * t));
       // blade root shank
       const blades: BufferGeometry[] = [];
       for (let i = 0; i < nB; i++) {
