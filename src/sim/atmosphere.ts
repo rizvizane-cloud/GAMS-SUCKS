@@ -22,9 +22,11 @@ export interface Atmosphere {
 }
 
 // Layer base values (geopotential altitude).
-const H1 = 11000, T1 = 216.65, P1 = 22632.06;   // tropopause
-const H2 = 20000, P2 = 5474.889;                // start of +1 K/km layer
 const L0 = -0.0065;                             // K/m troposphere lapse rate
+const H1 = 11000, T1 = 216.65;                  // tropopause
+const P1 = ISA_P0 * Math.pow(T1 / ISA_T0, -G0 / (L0 * R_AIR));      // 22632 Pa
+const H2 = 20000;                               // start of the +1 K/km layer
+const P2 = P1 * Math.exp((-G0 / (R_AIR * T1)) * (H2 - H1));         // 5474.9 Pa
 const L2 = 0.001;                               // K/m 20–32 km lapse rate
 
 /**

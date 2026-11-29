@@ -226,8 +226,15 @@ export function derivatives(y: Float64Array, ctl: Ctl, env: Env, out: Float64Arr
   const damp = 0.25 * rho * V * S; // multiplies b^2 or c^2 * derivative * rate
   Lm += qbar * S * B * (AE.Cl0 + AE.Clb * sinB) + qTail * S * B * AE.Cldr * ctl.dr
     + damp * B * B * (AE.Clp * p + AE.Clr * r);
-  Mm += qbar * S * C * (AE.Cm0 + AE.Cma * sinA + AE.CmStall * sepAvg + WING.flapCm * fL)
-    + qTail * S * C * AE.Cmde * ctl.de + damp * C * C * AE.Cmq * q;
+  // Static pitch stiffness: ~linear, with a local flattening between stall and ~40 deg where the
+  // tail sits in the separated wing wake; at very high AoA the tail acts as a flat plate again.
+  const aAbs = Math.abs(Math.atan2(sinA, cosA));
+  const dip = (aAbs - AE.CmDipCenter) / AE.CmDipWidth;
+  const cmStatic = AE.Cma * sinA + Math.sign(sinA) * AE.CmDip * Math.exp(-0.5 * dip * dip);
+  // elevator loses authority once the tail itself is deeply stalled
+  const elevEff = 1 / (1 + (aAbs / AE.elevStallAlpha) ** 4);
+  Mm += qbar * S * C * (AE.Cm0 + cmStatic + AE.CmStall * sepAvg + WING.flapCm * fL)
+    + qTail * S * C * AE.Cmde * elevEff * ctl.de + damp * C * C * AE.Cmq * q;
   Nm += qbar * S * B * (AE.Cn0 + AE.Cnb * sinB + AE.Cnda * ctl.da) + qTail * S * B * AE.Cndr * ctl.dr
     + damp * B * B * (AE.Cnr * r + AE.Cnp * p);
 

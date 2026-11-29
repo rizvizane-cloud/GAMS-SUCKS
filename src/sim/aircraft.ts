@@ -76,7 +76,7 @@ export const AIRCRAFT = {
     alphaStall: 17.5 * DEG,   // break angle of the separation model (positive), effective local AoA
     alphaStallNeg: -12 * DEG, // negative stall break angle
     sepWidthPre: 2.5 * DEG,   // Kirchhoff separation-point decay width before the break
-    sepWidthPost: 3.5 * DEG,  // ... and after the break
+    sepWidthPost: 5.0 * DEG,  // ... and after the break
     sepPreLoss: 0.10,         // 1-f at the break angle
     oswald: 0.76,             // span efficiency e
     flatPlateCN: 1.55,        // normal-force coefficient of a fully separated wing (sin(alpha) law)
@@ -89,10 +89,10 @@ export const AIRCRAFT = {
     /** Ground effect: induced-drag factor phi = (16h/b)^2/(1+(16h/b)^2) (McCormick), lift gain coefficient. */
     groundEffectLift: 0.40,
     panels: [
-      { y: -3.95, areaFrac: 0.22, twist: -2.0 * DEG, stallOffset: 0,           flap: false, aileron: +1, slipFrac: 0,    side: -1 },
+      { y: -3.95, areaFrac: 0.22, twist: -3.5 * DEG, stallOffset: 0,           flap: false, aileron: +1, slipFrac: 0,    side: -1 },
       { y: -1.35, areaFrac: 0.28, twist: 0,          stallOffset: 0,           flap: true,  aileron: 0,  slipFrac: 0.32, side: -1 },
       { y: +1.35, areaFrac: 0.28, twist: 0,          stallOffset: 0,           flap: true,  aileron: 0,  slipFrac: 0.32, side: +1 },
-      { y: +3.95, areaFrac: 0.22, twist: -2.0 * DEG, stallOffset: -0.6 * DEG,  flap: false, aileron: -1, slipFrac: 0,    side: +1 },
+      { y: +3.95, areaFrac: 0.22, twist: -3.5 * DEG, stallOffset: -0.3 * DEG,  flap: false, aileron: -1, slipFrac: 0,    side: +1 },
     ] as WingPanel[],
   },
 
@@ -105,6 +105,10 @@ export const AIRCRAFT = {
     CYdr: -0.15,       // side force per rad rudder (+ = right pedal)
     Cm0: 0.035,        // pitching moment at zero AoA, zero elevator
     Cma: -0.75,        // static stability (static margin ~0.16 c)
+    CmDip: 0.13,       // local loss of pitch stiffness past the stall (tail in the wing wake)
+    CmDipCenter: 32 * DEG,
+    CmDipWidth: 10 * DEG,
+    elevStallAlpha: 40 * DEG, // AoA at which elevator effectiveness has halved
     Cmq: -12.0,        // pitch damping (incl. alpha-dot contribution)
     Cmde: 0.65,        // per rad elevator (+ = trailing edge up = nose up)
     CLde: 0.20,        // tail lift LOSS per rad nose-up elevator
@@ -115,7 +119,7 @@ export const AIRCRAFT = {
     Cnda: -0.02,       // extra adverse yaw per rad aileron (wing panels add profile/induced part)
     Cndr: 0.075,       // per rad rudder (+ = right pedal = nose right)
     Clb: -0.01,        // extra roll due to sideslip (fin above the CG)
-    Clp: -0.03,        // tail roll damping (wing panels supply the rest)
+    Clp: -0.05,        // tail roll damping (wing panels supply the rest)
     Clr: 0.01,         // fin roll due to yaw rate
     Cldr: 0.008,       // roll due to rudder
     Cl0: 0.0009,       // rigging (aileron/wing rig) to offset prop-torque roll in cruise
@@ -178,7 +182,7 @@ export const AIRCRAFT = {
       { name: 'right', r: [-0.30, 1.25, 1.12],  k: 48000, cComp: 4800, cExt: 7500, stroke: 0.22, maxLoad: 17500, braked: true,  steerable: false },
     ] as GearLeg[],
     /** Tail skid / tie-down: gentle contact allowed (tail strike), crash if driven in hard. */
-    tail: { name: 'tail', r: [-4.6, 0, 0.30] as [number, number, number], k: 60000, c: 4000, crashDepth: 0.12, mu: 0.45 },
+    tail: { name: 'tail', r: [-4.6, 0, 0.10] as [number, number, number], k: 60000, c: 4000, crashDepth: 0.12, mu: 0.45 },
     /** Structure that must never touch the ground (any contact => crashed). */
     structure: [
       { name: 'cowling',    r: [1.60, 0, 0.55] },
@@ -190,7 +194,7 @@ export const AIRCRAFT = {
       { name: 'rightStab',  r: [-4.9, 1.7, 0.05] },
     ] as ContactPoint[],
     brakeMu: 0.55,         // max braking friction coefficient (limited by surface)
-    /** Height of the CG above level ground when resting on the gear (m); used for AGL. Computed at load. */
+    /** Height of the CG above level ground when resting on the gear at default loading (m); AGL datum. */
     cgHeightStatic: 1.04,
   },
 

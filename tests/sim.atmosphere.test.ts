@@ -4,11 +4,11 @@ import {
 } from '../src/sim';
 
 describe('ISA atmosphere', () => {
-  it('matches the standard table at 0 / 5000 / 11000 / 20000 m', () => {
+  it('matches the standard table at 0 / 5000 / 11000 / 20000 m (geopotential)', () => {
     const table: [number, number, number, number, number][] = [
-      // h,     T (K),  p (Pa),  rho,     a (m/s)
+      // H,     T (K),  p (Pa),  rho,     a (m/s)
       [0, 288.15, 101325, 1.2250, 340.29],
-      [5000, 255.65, 54048, 0.73643, 320.53],
+      [5000, 255.65, 54020, 0.73612, 320.53],
       [11000, 216.65, 22632, 0.36392, 295.07],
       [20000, 216.65, 5474.9, 0.08803, 295.07],
     ];

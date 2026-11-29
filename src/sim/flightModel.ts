@@ -69,7 +69,6 @@ export class SparrowFlightModel implements FlightModel {
     de: 0, da: 0, dr: 0, steer: 0, throttle: 0, mixture: 1, flap: 0, brake: 0, running: false,
   };
   private lastWind: Wind = { x: 0, y: 0, z: 0 };
-  private lastThrottle = 0;
   private lastMixture = 1;
 
   constructor() { this.pullState(); }
@@ -119,7 +118,7 @@ export class SparrowFlightModel implements FlightModel {
     c.throttle = clamp(controls.throttle, 0, 1);
     c.mixture = clamp(controls.mixture, 0, 1);
     c.brake = clamp(controls.brakes, 0, 1);
-    this.lastThrottle = c.throttle; this.lastMixture = c.mixture;
+    this.lastMixture = c.mixture;
     const flapCmd = clamp(controls.flaps, 0, 1);
     const flapRate = 1 / CTL.flapTravelTime;
 
@@ -151,7 +150,7 @@ export class SparrowFlightModel implements FlightModel {
     if (!st.crashed) {
       this.ctl.running = st.engineRunning;
       derivatives(y, this.ctl, this.env, this.k1, this.diag);
-      st.stalled = this.diag.sepAvg > 0.3 && this.diag.vAir > 5;
+      st.stalled = this.diag.sepAvg > 0.25 && this.diag.vAir > 5;
     }
     this.pullState();
   }
