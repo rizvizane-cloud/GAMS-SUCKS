@@ -268,7 +268,10 @@ export function viewPositions(spec: InteriorSpec, layout: CabinLayout): { aisle:
   const eyeH = f + spec.cabin.window.sill + spec.cabin.window.h / 2 + 0.05;
   const wallX = Math.sqrt(Math.max(0.1, spec.innerR ** 2 - eyeH ** 2));
   const lWin = -(wallX - 0.17), rWin = wallX - 0.17;
-  const nearestWin = (side: -1 | 1) => layout.windows.filter((w) => w.side === side).reduce((a, b) => (Math.abs(b.z - best.z) < Math.abs(a.z - best.z) ? b : a), { z: best.z, side }).z;
+  const nearestWin = (side: -1 | 1) => {
+    const ws = layout.windows.filter((w) => w.side === side);
+    return ws.length ? ws.reduce((a, b) => (Math.abs(b.z - best.z) < Math.abs(a.z - best.z) ? b : a)).z : best.z;
+  };
   const inset = 0;
   return {
     aisle: { x: 0, y: f + 1.62, z: layout.rows[0].z - 0.5 },
