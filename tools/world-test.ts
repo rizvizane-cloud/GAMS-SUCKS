@@ -98,7 +98,8 @@ function frame() {
   const sc = sunLight.shadow.camera; sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 1; sc.far = 2 * (R + 400); sc.updateProjectionMatrix();
   sunLight.target.updateMatrixWorld();
   if (caster) { caster.position.set(num('cx', 0) - org.x, terrain.heightAt(num('cx', 0), num('cz', 600)) + 6, num('cz', 600) - org.z); }
-  world.update(camera, dt, sunDir);
+  const catchUp = (window as any).__ready ? 1 : 6; // generation is paced by update() calls; speed up the initial load
+  for (let u = 0; u < catchUp; u++) world.update(camera, dt, sunDir);
   sky.position.copy(camera.position);
   renderer.render(scene, camera);
   frames++;

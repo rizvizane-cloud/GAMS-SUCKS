@@ -24,6 +24,24 @@ const SHOTS = {
   origin: 'x=0&z=800&agl=300&yaw=0&pitch=-6&sun=38&saz=140&org=1',
   fallback_lights: 'x=0&z=800&agl=120&yaw=10&pitch=-6&sun=38&saz=140&lights=0&exp=1',
   apron: 'x=60&z=480&agl=60&yaw=20&pitch=-14&sun=35&saz=200',
+  // --- airliner world tour ---
+  approach: 'x=0&z=6500&agl=330&yaw=0&pitch=-3&sun=34&saz=150',
+  approach_night: 'x=0&z=5200&agl=250&yaw=0&pitch=-3&sun=-12&saz=150&exp=2.0',
+  rwy_threshold: 'x=-12&z=1790&agl=6&yaw=0&pitch=-1&sun=30&saz=130',
+  terminal_close: 'x=640&z=130&agl=8&yaw=70&pitch=-2&sun=32&saz=210',
+  terminal_night: 'x=600&z=140&agl=14&yaw=80&pitch=-3&sun=-12&saz=210&exp=2.0',
+  city_day: 'x=16920&z=-2400&agl=600&yaw=0&pitch=-14&sun=40&saz=160',
+  city_night: 'x=16920&z=-2400&agl=600&yaw=0&pitch=-14&sun=-12&saz=160&exp=2.0',
+  city_street: 'x=16700&z=-3000&agl=25&yaw=10&pitch=-2&sun=35&saz=150',
+  country_300: 'x=6000&z=8000&agl=300&yaw=25&pitch=-12&sun=35&saz=140',
+  country_3000: 'x=8000&z=12000&agl=3000&yaw=20&pitch=-20&sun=40&saz=140',
+  mountains_low: 'x=9000&y=3600&z=-14000&yaw=-20&pitch=-14&sun=8&saz=100&fog=0.000028',
+  second_approach: 'x=26623&z=1966&agl=140&yaw=35&pitch=-3&sun=34&saz=150',
+  second_apron: 'x=27566&z=795&agl=60&yaw=35&pitch=-10&sun=34&saz=150',
+  second_night: 'x=26623&z=1966&agl=140&yaw=35&pitch=-3&sun=-12&saz=150&exp=2.0',
+  river: 'x=17000&z=9000&agl=500&yaw=0&pitch=-15&sun=40&saz=150',
+  rain: 'x=0&z=1900&agl=10&yaw=0&pitch=-2&sun=20&saz=130&wet=1',
+
 };
 
 const vite = spawn('npx', ['vite', '--config', 'tools/world-vite.config.mjs', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });

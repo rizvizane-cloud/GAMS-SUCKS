@@ -103,7 +103,7 @@ export function buildPine(): THREE.BufferGeometry {
 
 /** Slender columnar tree (poplar / birch): pale trunk, tall narrow crown of stacked lumps. */
 export function buildSlender(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [trunk(0.035, 0.022, 0.4, [0.55, 0.52, 0.46])];
+  const parts: THREE.BufferGeometry[] = [trunk(0.035, 0.022, 0.4, [0.34, 0.32, 0.29])];
   const blobs: [number, number, number, number][] = [[0, 0.38, 0, 0.19], [0.03, 0.55, 0.02, 0.2], [-0.02, 0.72, -0.02, 0.17], [0, 0.88, 0, 0.11]];
   blobs.forEach(([cx, cy, cz, r], bi) => {
     const g = smoothSphere(r, 1);
