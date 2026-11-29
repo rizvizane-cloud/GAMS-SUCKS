@@ -25,6 +25,7 @@ export interface LegRig {
   wheelR: number; axleDist: number; stroke: number;
   doors: DoorRig[];
   links: { up: Mesh; lo: Mesh; yBarrel: number; yPiston: number; zOff: number; len: number };
+  brace: { m1: Mesh; m2: Mesh; anchor: Vector3; bend: Vector3; local: Vector3; l: number; r: number };
   retract: { angle: number; axis: Vector3; shortenTo: number };
   oleo: CompressionState;
   tilt: number;
@@ -176,10 +177,18 @@ export function buildGear(spec: Spec, m: GearMats, hull: Hull, fairing: Fairing 
     // retraction actuator / drag stay (fixed to the leg root group, visible in the bay)
     const stay = cylBetween(new Vector3(0, -axleDist * 0.30, rb * 1.1), new Vector3(0, 0.2, rb * 1.1 + 0.5 * (isNose ? -1 : 1) * 0), 0.025, 0.025, 8);
     const sm = new Mesh(std(stay), m.dark); root.add(sm);
+    // drag brace: two-bar linkage from the strut to a fixed anchor on the airframe (folds as the leg retracts)
+    const unitCyl = () => { const g = std(cylBetween(new Vector3(0, -0.5, 0), new Vector3(0, 0.5, 0), 1, 1, 8)); const mm = new Mesh(g, m.dark); mm.castShadow = true; mm.name = 'brace'; group.add(mm); return mm; };
+    const sideSign = Math.sign(gi.attach.x) || 0;
+    const local = new Vector3(0, -axleDist * 0.36, 0);
+    const anchor = isNose ? new Vector3(gi.attach.x, gi.attach.y + 0.22, gi.attach.z - 0.95) : new Vector3(gi.attach.x, gi.attach.y + 0.3, gi.attach.z + 0.95);
+    const bend = isNose ? new Vector3(0.7, 0.7, 0) : new Vector3(sideSign * 0.4, 0.9, 0);
+    const aExt = new Vector3(gi.attach.x, gi.attach.y, gi.attach.z).add(local);
+    const brace = { m1: unitCyl(), m2: unitCyl(), anchor, bend: bend.normalize(), local, l: anchor.distanceTo(aExt) * 0.5 * 1.03, r: rb * 0.34 };
     legs.push({
       index: idx, id: gi.id, info: gi, root, steer, lower, bogie, wheelSpin, wheelR: wr, axleDist, stroke, doors: [],
       links: { up: lu, lo: ll, yBarrel: barrelBottom - 0.02, yPiston: -axleDist * 0.78, zOff: rb * 1.7, len: linkLen },
-      retract: { angle: rt.angle, axis: ax, shortenTo: rt.shortenTo }, oleo: { x: 0, v: 0 }, tilt: 0, steerAngle: 0,
+      brace, retract: { angle: rt.angle, axis: ax, shortenTo: rt.shortenTo }, oleo: { x: 0, v: 0 }, tilt: 0, steerAngle: 0,
     });
   });
 
@@ -383,6 +392,25 @@ export function buildGear(spec: Spec, m: GearMats, hull: Hull, fairing: Fairing 
       for (const w of leg.wheelSpin) w.rotation.x = spin;
       // links
       setLink(leg, leg.oleo.x + shorten, leg.steer ? leg.steer.quaternion : null);
+      // drag brace linkage
+      {
+        const B = leg.brace;
+        const A = new Vector3(leg.info.attach.x, leg.info.attach.y, leg.info.attach.z).add(B.local.clone().applyQuaternion(leg.root.quaternion));
+        const ab = B.anchor.clone().sub(A);
+        const d = Math.max(1e-3, ab.length());
+        const dir = ab.clone().divideScalar(d);
+        const mid = A.clone().add(B.anchor).multiplyScalar(0.5);
+        const nrm = B.bend.clone().addScaledVector(dir, -B.bend.dot(dir)).normalize();
+        const h = Math.sqrt(Math.max(0, B.l * B.l - (d / 2) * (d / 2)));
+        const K = mid.clone().addScaledVector(nrm, h);
+        const put = (mesh: Mesh, p0: Vector3, p1: Vector3) => {
+          const v = p1.clone().sub(p0); const len = Math.max(1e-4, v.length());
+          mesh.position.copy(p0).addScaledVector(v, 0.5);
+          mesh.quaternion.copy(q.setFromUnitVectors(up, v.clone().divideScalar(len)));
+          mesh.scale.set(B.r, len, B.r);
+        };
+        put(B.m1, A, K); put(B.m2, K, B.anchor);
+      }
       // doors
       for (const d of leg.doors) {
         const open = seq.doors * d.maxDeg * D2R;

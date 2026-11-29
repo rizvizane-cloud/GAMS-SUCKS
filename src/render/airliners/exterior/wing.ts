@@ -5,7 +5,7 @@
  */
 import { BufferGeometry, Group, Material, Mesh, Quaternion, Vector3 } from 'three';
 import { nacaCamber, nacaThickness } from '../../geom';
-import { Surface, type SectionFrame } from '../../surfaces';
+import { Surface, orientOutward, type SectionFrame } from '../../surfaces';
 import { flapKinematics, slatKinematics } from './kin';
 import { airlinerSpec, interpStation, type Spec, type WingStation } from './spec';
 import { D2R, KIND, clamp, cylBetween, grid, lerp, mergeG, paint, revolveZ, setKindWhere, smooth, std, type V3 } from './util';
@@ -248,19 +248,28 @@ export function buildWings(spec: Spec, m: WingMats): WingRig {
     W.spoilers.forEach(([a, b], i) => {
       const hc = W.spoilerC0;
       const Hin = (() => { const f = geo.frame(a, side); const y = nacaCamber(hc, f.m, f.p).yc + nacaThickness(hc, f.t); return f.le.clone().addScaledVector(f.chordDir, hc * f.chord).addScaledVector(f.upDir, y * f.chord); })();
+      // thin closed slab (top skin 2 cm proud of the wing, bottom buried) so raised panels show thickness and never z-fight
       const nS = 2, nC = 6;
-      const g = grid(nC, nS, (ci, sj) => {
+      const TOP = 0.02, BOT = -0.035;
+      const P = (ci: number, sj: number, off: number): V3 => {
         const w = lerp(a, b, sj / nS);
         const f = geo.frame(w, side);
         const xc = lerp(W.spoilerC0, W.spoilerC1, ci / nC);
-        const y = nacaCamber(xc, f.m, f.p).yc + nacaThickness(xc, f.t) + 0.005 / f.chord;
+        const y = nacaCamber(xc, f.m, f.p).yc + nacaThickness(xc, f.t) + off / f.chord;
         const p = f.le.clone().addScaledVector(f.chordDir, xc * f.chord).addScaledVector(f.upDir, y * f.chord).sub(Hin);
-        return [p.x, p.y, p.z] as V3;
-      });
-      // face up
-      g.computeVertexNormals();
-      const nrm = g.getAttribute('normal');
-      if (nrm.getY(0) < 0) { const idx = g.index!; for (let k = 0; k < idx.count; k += 3) { const t = idx.getX(k + 1); idx.setX(k + 1, idx.getX(k + 2)); idx.setX(k + 2, t); } g.computeVertexNormals(); }
+        return [p.x, p.y, p.z];
+      };
+      const cen = new Vector3(); { const q = P(nC / 2, nS / 2, (TOP + BOT) / 2); cen.set(q[0], q[1], q[2]); }
+      const faces: BufferGeometry[] = [
+        grid(nC, nS, (ci, sj) => P(ci, sj, TOP)),
+        grid(nC, nS, (ci, sj) => P(ci, sj, BOT)),
+        grid(1, nS, (i, sj) => P(0, sj, i === 0 ? TOP : BOT)),
+        grid(1, nS, (i, sj) => P(nC, sj, i === 0 ? TOP : BOT)),
+        grid(nC, 1, (ci, j) => P(ci, 0, j === 0 ? TOP : BOT)),
+        grid(nC, 1, (ci, j) => P(ci, nS, j === 0 ? TOP : BOT)),
+      ];
+      for (const f of faces) orientOutward(f, cen);
+      const g = mergeG(faces.map(std));
       paint(g, KIND.DOOR, Hin);
       const hIn = Hin.clone();
       const hOut = (() => { const f = geo.frame(b, side); const y = nacaCamber(hc, f.m, f.p).yc + nacaThickness(hc, f.t); return f.le.clone().addScaledVector(f.chordDir, hc * f.chord).addScaledVector(f.upDir, y * f.chord); })();
