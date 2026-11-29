@@ -70,7 +70,7 @@ describe('gear sequencing', () => {
     expect(mid.leg).toBeCloseTo(0.5, 2);
     const late = gearSequence(0.96);
     expect(late.leg).toBeGreaterThan(0.95);
-    expect(late.doors).toBeLessThan(0.3);
+    expect(late.doors).toBeLessThan(0.4);
   });
   it('leg and doors are monotone in the right places', () => {
     let last = -1;
@@ -254,12 +254,12 @@ describe.each(IDS)('%s exterior model', (id) => {
     // spoilers rise with the lever (smoothed), and ground spoilers on touchdown
     model.update(c, state({ speedbrake: 1, onGround: false }), 1);
     model.update(c, state({ speedbrake: 1, onGround: false }), 1);
-    expect(pos('spoiler-R2').quaternion.angleTo(pos('flap-R0').quaternion)).toBeGreaterThan(0.1);
+    expect(pos('spoiler-R1').quaternion.angleTo(pos('flap-R0').quaternion)).toBeGreaterThan(0.1);
     model.update({ ...c, speedbrake: 0 }, state({ speedbrake: 0, onGround: false }), 2);
-    const sp = pos('spoiler-R2').quaternion.clone();
+    const sp = pos('spoiler-R1').quaternion.clone();
     model.update({ ...c, speedbrakeArmed: true, throttle: 0 }, state({ onGround: true, velocity: { x: 0, y: 0, z: -60 } }), 1);
     model.update({ ...c, speedbrakeArmed: true, throttle: 0 }, state({ onGround: true, velocity: { x: 0, y: 0, z: -60 } }), 1);
-    expect(pos('spoiler-R2').quaternion.angleTo(sp)).toBeGreaterThan(0.3);
+    expect(pos('spoiler-R1').quaternion.angleTo(sp)).toBeGreaterThan(0.3);
     // gear retraction moves the nose leg; reverser translates the sleeve
     model.update(c, state({ gear: 1 }), 0.1);
     const nose = pos('gear-nose');

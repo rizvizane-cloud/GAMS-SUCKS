@@ -103,6 +103,7 @@ if (params.get('cam')) {
 }
 if (params.get('hide')) for (const n of params.get('hide')!.split(',')) { const o = model.interior?.group.getObjectByName(n); if (o) o.visible = false; }
 if (params.get('hideext') === '1' && model.exterior) model.exterior.group.visible = false;
+if (params.get('dbl') === '1') model.interior?.group.traverse((o: any) => { if (o.isMesh && o.material && o.material.side === 0) o.material.side = THREE.DoubleSide; });
 const t = num('t', 12);
 sky.shadowRadius = 40;
 
