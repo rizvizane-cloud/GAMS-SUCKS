@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createFlightModel, isaAtmosphere, trimFlight } from '../src/sim';
+import { aeroCoefficients, makeAeroOut } from '../src/sim/airliner/aero';
 import { airborne, ctl, DEG, FLAT, flatTerrain, fly, FT, holdHeading, KT, onRunway } from './simHelpers';
 
 describe('ground handling', () => {
@@ -99,8 +100,16 @@ describe('transonic effects', () => {
     const cd = (tr: typeof t78) => tr.dragN / (0.5 * isaAtmosphere(alt).rho * (tr.mach * a) ** 2 * 122);
     console.log(`corvid CD M0.78 ${cd(t78).toFixed(4)} -> M0.85 ${cd(t85).toFixed(4)}; stab ${(t78.stabRad / DEG).toFixed(2)} -> ${(t85.stabRad / DEG).toFixed(2)} deg; thr ${t78.throttle.toFixed(2)} -> ${t85.throttle.toFixed(2)}`);
     void at;
-    expect(cd(t85)).toBeGreaterThan(cd(t78) + 0.002);
-    expect(t85.stabRad).toBeGreaterThan(t78.stabRad);
+    expect(cd(t85)).toBeGreaterThan(cd(t78) + 0.001);
+    // Mach tuck: at the same AoA and configuration the pitching moment goes nose-down past Mcrit
+    const D = createFlightModel('corvid-n200').data;
+    const cfg = { fL: 0, fD: 0, slat: 0, gear: 0, spoiler: 0, rollSp: 0, de: 0, ih: 0, da: 0, dr: 0, geLift: 1, geInd: 1 };
+    const cm = (M: number) => aeroCoefficients(D.aero, 1 * DEG, 0, M, 0, 0, 0, cfg, makeAeroOut());
+    const m70 = cm(0.7), m86 = cm(0.86);
+    console.log(`corvid Mcrit at CL ${m70.CL.toFixed(2)}: ${m70.mcrit.toFixed(3)}; Cm(alpha 1 deg) M0.70 ${m70.Cm.toFixed(4)} vs M0.86 ${m86.Cm.toFixed(4)}`);
+    expect(m70.mcrit).toBeGreaterThan(0.76);
+    expect(m70.mcrit).toBeLessThan(0.82);
+    expect(m86.Cm - (D.aero.Cma * 1 * DEG + D.aero.Cm0)).toBeLessThan(m70.Cm - (D.aero.Cma * 1 * DEG + D.aero.Cm0) - 0.003);
     const fm = createFlightModel('corvid-n200');
     fm.reset({ x: 0, z: 0, headingRad: 0, altitudeAGL: alt, airspeed: 0.88 * a, engineRunning: true }, FLAT);
     fly(fm, ctl({ throttle: fm.lastTrim!.throttle, gear: 0 }), 1);

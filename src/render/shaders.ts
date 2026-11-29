@@ -80,6 +80,8 @@ uniform float uSunDisc;       // 1 normally, 0 when rendering the environment ma
 uniform mat3 uStarRot;
 uniform float uTime;
 uniform float uMoonE;
+uniform float uOvercast;      // 0..1 overcast deck: greys and dims the sky, hides the sun
+uniform float uFlash;         // lightning illumination
 ${ATMO_CONSTS_GLSL}
 ${NOISE_GLSL}
 
@@ -104,7 +106,19 @@ vec3 opticalDepth(float r, float mu, float len, const int n){
   return BETA_R * odR + BETA_M_EXT * odM + BETA_O * odO;
 }
 
-// Single-scattering integral along the view ray. Returns in-scattered radiance; T = view transmittance.
+// Fraction of the sun's disc visible from a point at radius rp whose sun cosine is muL: soft planet-shadow edge (penumbra grows with
+// the distance to the terminator), which is what produces the Earth-shadow arch and the belt of Venus at twilight.
+float sunVisibility(float rp, float muL){
+  if (muL >= 0.0) return 1.0;
+  float tca = -rp * muL;
+  float dmin = rp * sqrt(max(1.0 - muL * muL, 0.0));
+  float w = 0.0046 * tca + 40.0;
+  return smoothstep(RE - w, RE + w, dmin);
+}
+
+// Single scattering + a cheap multiple-scattering term along the view ray. Returns in-scattered radiance; T = view transmittance.
+// The multiple-scattering term re-integrates the single-scatter source with an isotropic phase and a LESS attenuated light path
+// (light that was scattered once more on its way in), which lifts the shadow side of the sky and makes twilight bluer and deeper.
 vec3 atmosphere(vec3 rd, vec3 sun, out vec3 T, out bool hitGround){
   float r0 = RE + uCamH;
   float mu = rd.y;
@@ -116,8 +130,8 @@ vec3 atmosphere(vec3 rd, vec3 sun, out vec3 T, out bool hitGround){
   float muS = dot(rd, sun);
   float pR = phaseR(muS), pM = phaseM(muS);
   float odR = 0.0, odM = 0.0, odO = 0.0;
-  vec3 sR = vec3(0.0), sM = vec3(0.0);
-  const int NV = 16;
+  vec3 sR = vec3(0.0), sM = vec3(0.0), mR = vec3(0.0), mM = vec3(0.0);
+  const int NV = 20;
   float jit = 0.5; // deterministic; stable sky
   for (int i = 0; i < NV; i++){
     float s = (float(i) + jit) / float(NV);
@@ -126,16 +140,18 @@ vec3 atmosphere(vec3 rd, vec3 sun, out vec3 T, out bool hitGround){
     float dR = exp(-hp / H_R) * dt, dM = exp(-hp / H_M) * dt, dO = ozoneD(hp) * dt;
     odR += dR; odM += dM; odO += dO;
     float muL = (r0 * sun.y + t * muS) / rp;
-    vec2 lg = raySphere(rp, muL, RE);
-    if (lg.x > 0.0 && lg.x < 1e19) continue;       // sample is inside the planet's shadow
+    float vis = sunVisibility(rp, muL);
+    if (vis <= 0.0) continue;                       // sample is inside the planet's shadow
     vec2 la = raySphere(rp, muL, RTOP);
     vec3 lod = opticalDepth(rp, muL, max(la.y, 0.0), 6);
-    vec3 tau = BETA_R * odR + BETA_M_EXT * odM + BETA_O * odO + lod;
-    vec3 a = exp(-tau);
-    sR += dR * a; sM += dM * a;
+    vec3 tauV = BETA_R * odR + BETA_M_EXT * odM + BETA_O * odO;
+    sR += dR * vis * exp(-(tauV + lod)); sM += dM * vis * exp(-(tauV + lod));
+    vec3 aMS = exp(-(tauV + lod * 0.30));
+    mR += dR * vis * aMS; mM += dM * vis * aMS;
   }
   T = exp(-(BETA_R * odR + BETA_M_EXT * odM + BETA_O * odO));
   vec3 L = SUN_E * (sR * BETA_R * pR + sM * BETA_M * pM);
+  L += SUN_E * 0.26 * (mR * BETA_R + mM * BETA_M * 0.5) * (1.0 / (4.0 * PI));
   if (hitGround){
     float rg = RE + 0.0; float tgp = tg.x;
     float rpg = sqrt(r0 * r0 + tgp * tgp + 2.0 * r0 * tgp * mu);
@@ -149,31 +165,45 @@ vec3 atmosphere(vec3 rd, vec3 sun, out vec3 T, out bool hitGround){
   return L;
 }
 
+// ---- night sky ------------------------------------------------------------------------------------------------------------------
+vec3 starTint(float r){
+  // blackbody-ish: 0 = orange/red giants, 0.5 = white/yellow, 1 = blue-white
+  return r < 0.3 ? mix(vec3(1.0, 0.62, 0.42), vec3(1.0, 0.92, 0.80), r / 0.3) : mix(vec3(1.0, 0.92, 0.80), vec3(0.72, 0.82, 1.0), (r - 0.3) / 0.7);
+}
 vec3 stars(vec3 d, float pix){
   vec3 sd = uStarRot * d;
   vec3 col = vec3(0.0);
-  // two star layers; sparse bright + dense faint
-  for (int layer = 0; layer < 2; layer++){
-    float sc = layer == 0 ? 42.0 : 115.0;
+  float horizonTw = 0.2 + 0.5 * (1.0 - clamp(d.y * 2.5, 0.0, 1.0));
+  // three layers: a few bright stars, many medium ones, a dense faint carpet
+  for (int layer = 0; layer < 3; layer++){
+    float sc = layer == 0 ? 34.0 : layer == 1 ? 82.0 : 190.0;
+    float density = layer == 0 ? 0.10 : layer == 1 ? 0.16 : 0.30;
     vec3 p = sd * sc; vec3 cell = floor(p); vec3 fp = fract(p);
     vec3 r = h33(cell + float(layer) * 17.0);
-    float present = step(layer == 0 ? 0.90 : 0.95, r.x);
-    vec3 pos = 0.3 + 0.4 * h33(cell + 91.7);
+    float present = step(1.0 - density, r.x);
+    vec3 pos = 0.25 + 0.5 * h33(cell + 91.7);
     float dist = length(fp - pos);
-    float rad = max(pix * sc * 0.8, 0.02);
-    float mag = pow(h31(cell + 5.0), layer == 0 ? 3.0 : 6.0);
-    float tw = 0.75 + 0.25 * sin(uTime * (2.0 + 6.0 * r.y) + r.z * 40.0);
-    float s = present * smoothstep(rad, 0.0, dist) * (0.15 + mag) * tw;
-    vec3 tint = mix(vec3(1.0, 0.82, 0.65), vec3(0.7, 0.8, 1.0), r.z);
-    col += s * tint * (layer == 0 ? 0.06 : 0.03);
+    float mag = pow(h31(cell + 5.0), layer == 0 ? 2.2 : layer == 1 ? 4.0 : 6.0);
+    float rad = max(pix * sc * 0.75, 0.018) * (1.0 + 1.6 * mag * float(2 - layer));
+    float core = exp(-dist * dist / (rad * rad));
+    float halo = (layer == 0 ? 0.10 : 0.03) * mag * rad / (dist + rad * 1.5);
+    float tw = 1.0 - horizonTw * (0.5 + 0.5 * sin(uTime * (1.5 + 5.0 * r.y) + r.z * 40.0)) * (0.4 + 0.6 * h31(cell));
+    float lum = (0.05 + 1.1 * mag) * (layer == 0 ? 0.095 : layer == 1 ? 0.045 : 0.020);
+    col += present * (core + halo) * lum * tw * starTint(h31(cell + 33.0));
   }
-  // Milky way band: great circle with its own orientation in star space
+  // Milky Way: bright band with a warm bulge, mottled by clumps and cut by dust lanes
   vec3 gn = normalize(vec3(0.35, 0.82, -0.45));
+  vec3 gc = normalize(vec3(0.55, 0.05, 0.84));
   float gl = dot(sd, gn);
-  float band = exp(-gl * gl / 0.018);
-  float clump = fbm3(sd * 6.0, 4);
-  float dust = smoothstep(0.35, 0.7, fbm3(sd * 11.0 + 7.0, 4));
-  col += vec3(0.8, 0.85, 1.0) * band * (0.0035 + 0.009 * clump) * (1.0 - 0.7 * dust);
+  float band = exp(-gl * gl / 0.010) + 0.35 * exp(-gl * gl / 0.065);
+  float ang = acos(clamp(dot(sd, gc), -1.0, 1.0));
+  float bulge = exp(-ang * ang / 0.32);
+  float clump = fbm3(sd * 7.0, 4);
+  float fine = fbm3(sd * 28.0, 3);
+  float dust = smoothstep(0.38, 0.66, fbm3(sd * 13.0 + 7.0, 4));
+  float mw = band * (0.45 + 0.9 * clump) * (1.0 - 0.8 * dust * exp(-gl * gl / 0.02)) * (0.8 + 0.4 * fine);
+  vec3 mwCol = mix(vec3(0.62, 0.72, 1.0), vec3(1.0, 0.86, 0.66), clamp(bulge * 1.2, 0.0, 1.0));
+  col += mwCol * mw * (0.0045 + 0.0075 * bulge);
   return col;
 }
 
@@ -198,33 +228,50 @@ vec3 moon(vec3 d, vec3 sun, vec3 T, out float cover){
   float m = fbm3(n * 2.4 + 3.0, 5);
   float maria = smoothstep(0.46, 0.58, m);
   float fine = fbm3(n * 14.0, 3);
-  float alb = mix(0.22, 0.52, 1.0 - maria) * (0.85 + 0.3 * fine);
+  float crater = 1.0 - 0.35 * smoothstep(0.55, 0.8, fbm3(n * 30.0 + 2.0, 3)) * (1.0 - maria);
+  float alb = mix(0.22, 0.52, 1.0 - maria) * (0.85 + 0.3 * fine) * crater;
   float edge = smoothstep(1.0, 0.97, rr);
   cover = edge;
   vec3 rad = vec3(1.0, 0.97, 0.92) * alb * (SUN_E * 0.40) / PI * lam * mix(0.8, 0.05, uNight);
+  // earthshine on the night side
+  rad += vec3(0.55, 0.68, 1.0) * alb * 0.0035 * (1.0 - lam) * uNight;
   return (rad * edge + halo) * T;
 }
 
+// Cirrus on a thin spherical shell. Noise octaves finer than a pixel fade out (no aliasing / radial fan streaks at the horizon),
+// the layer thins towards the horizon, and the streaks follow a wind direction with a warped domain.
 vec3 cirrus(vec3 rd, vec3 sky, vec3 T){
   const float HC = 8500.0;
   if (rd.y < 0.012 || uCamH > HC - 200.0 || uCirrusCover < 0.01) return sky;
-  float t = (HC - uCamH) / rd.y;
-  vec2 p = (uCamXZ + rd.xz * t) / 9000.0 + uWind;
-  // stretched, wind-aligned streaks
-  vec2 q = vec2(p.x * 0.45, p.y * 1.6);
-  float warp = fbm2(p * 0.8 + 3.0, 3);
-  q += warp * vec2(1.4, 0.4);
-  float n = fbm2(q * 1.3, 5);
-  float fine = fbm2(vec2(q.x * 3.0, q.y * 9.0), 3);
+  float r0 = RE + uCamH;
+  vec2 th = raySphere(r0, rd.y, RE + HC);
+  float t = th.y > 0.0 ? th.y : (HC - uCamH) / rd.y;
+  vec2 hit = uCamXZ + rd.xz * t;
+  vec2 p = hit / 15000.0 + uWind;
+  vec2 dpx = fwidth(p);
+  float pix = max(dpx.x, dpx.y) * 2.5;           // noise-domain size of a pixel
+  const vec2 W = vec2(0.9397, 0.3420);
+  vec2 q = vec2(dot(p, W) * 0.62, dot(p, vec2(-W.y, W.x)) * 1.35);
+  float wa = 0.5 * (1.0 - smoothstep(0.2, 1.4, pix));
+  float warp = fbm2(p * 0.55 + 3.0, 3) * wa;
+  q += warp * vec2(1.5, 0.5);
+  // fbm with explicit per-octave fading by pixel footprint
+  float n = 0.0, nw = 0.0, a = 0.5, f = 1.3; vec2 qq = q;
+  for (int i = 0; i < 5; i++){
+    float fade = 1.0 - smoothstep(0.30, 1.1, pix * f);
+    n += a * fade * vnoise2(qq * f); nw += a * fade; a *= 0.52; f *= 2.05;
+  }
+  n = nw > 0.0 ? n / nw : 0.5;
+  float fine = 0.5;
+  { float fade = 1.0 - smoothstep(0.3, 1.1, pix * 9.0); fine = mix(0.5, vnoise2(vec2(q.x * 3.0, q.y * 8.0)), fade); }
   float cov = mix(0.62, 0.38, uCirrusCover);
-  float d = smoothstep(cov, cov + 0.28, n * 0.8 + fine * 0.25);
-  float fade = smoothstep(0.06, 0.36, rd.y);
-  float a = d * fade * 0.62;
+  float d = smoothstep(cov, cov + 0.28, n * 0.82 + fine * 0.22);
+  float fade = smoothstep(0.03, 0.30, rd.y) * (1.0 - smoothstep(0.7, 2.5, pix));
+  float aa = d * fade * 0.62 * (1.0 - 0.8 * uOvercast);
   float mu = dot(rd, uSunDir);
   float phase = 0.25 + 1.8 * pow(max(mu, 0.0), 9.0) + 0.5 * exp(-4.0 * (1.0 - mu));
   vec3 lit = uCirrusSun * (0.07 * phase) * mix(1.0, 0.5, d * 0.6) + uSkyIrr * 0.03;
-  lit *= mix(vec3(1.0), T, 0.0);
-  return mix(sky, lit * 1.0 + sky * 0.35, a);
+  return mix(sky, lit + sky * 0.35, aa);
 }
 
 void main(){
@@ -235,12 +282,13 @@ void main(){
 
   if (!hitG){
     float pix = fwidth(rd.x) + fwidth(rd.y) + fwidth(rd.z) + 1e-5;
-    // night sky floor (airglow) and stars, faded by daylight and by atmospheric transmittance
+    // night sky floor (airglow, with a faint green layer near the horizon) and stars, faded by daylight and by atmospheric transmittance
     float nightVis = uNight;
     col += vec3(0.00060, 0.00095, 0.00200) * nightVis * (0.6 + 0.4 * (1.0 - abs(rd.y)));
-    col += stars(rd, pix) * nightVis * T * smoothstep(-0.02, 0.12, rd.y) * 1.4;
+    col += vec3(0.0005, 0.0013, 0.0007) * nightVis * smoothstep(0.30, 0.0, rd.y) * smoothstep(-0.02, 0.03, rd.y);
+    col += stars(rd, pix) * nightVis * T * smoothstep(-0.02, 0.12, rd.y) * 1.4 * (1.0 - uOvercast);
     float cover; vec3 mn = moon(rd, sun, T, cover);
-    col = col * (1.0 - cover * 0.98) + mn;
+    col = col * (1.0 - cover * 0.98) + mn * (1.0 - 0.85 * uOvercast);
     col = cirrus(rd, col, T);
     // sun disc with limb darkening, attenuated by transmittance
     float cs = dot(rd, sun);
@@ -248,10 +296,16 @@ void main(){
     float disc = smoothstep(cos(rs * 1.04), cos(rs * 0.96), cs);
     float lim = sqrt(max(0.0, 1.0 - pow(acos(clamp(cs, -1.0, 1.0)) / rs, 2.0)));
     vec3 sunRad = vec3(1.0, 0.98, 0.95) * 900.0 * (0.55 + 0.45 * lim);
-    col += uSunDisc * disc * sunRad * T;
+    col += uSunDisc * disc * sunRad * T * (1.0 - uOvercast);
   } else {
     // below the horizon (flat-earth ground is drawn by the world module; this is only the far haze)
   }
+  // overcast: the clear-sky colour under a deck is a dimmer, desaturated diffuse grey
+  if (uOvercast > 0.0) {
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(col, vec3(l) * vec3(0.94, 0.98, 1.04), uOvercast * 0.75) * (1.0 - 0.35 * uOvercast);
+  }
+  col += vec3(0.50, 0.58, 1.0) * uFlash * 2.0;
   gl_FragColor = vec4(col, 1.0);
 }
 `;

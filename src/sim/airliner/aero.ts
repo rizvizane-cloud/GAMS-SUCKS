@@ -5,7 +5,7 @@
  *      to CL0 and CLmax, smooth lift-curve rounding to CLmax, post-stall drop towards flat-plate
  *      values, shock-induced CLmax loss at high Mach, ground-effect lift gain, spoiler lift dump.
  *  CD: parasite + config increments + induced (Oswald, McCormick ground effect) + Korn/Lock
- *      wave drag (CDw = 20 (M - Mcrit)^4) + post-stall + sideslip.
+ *      wave drag (cubic rise from Mcrit, dCD/dM = 0.1 at MDD = Mcrit + 0.06) + post-stall + sideslip.
  *  Cm: static stability, stabiliser, elevator, flap/gear/spoiler increments, stall nose-drop,
  *      mild Mach tuck beyond Mcrit, pitch damping.
  *  Lateral: sideslip (weathercock, dihedral incl. sweep-CL effect), roll/yaw damping, adverse yaw
@@ -54,7 +54,7 @@ export function liftSlope(a: AeroData, M: number): number {
 export function criticalMach(a: AeroData, CL: number): number {
   const c = Math.cos(a.sweepQuarterDeg * DEG);
   const mdd = a.korn / c - a.tc / (c * c) - Math.max(0, CL) / (10 * c * c * c);
-  return mdd - 0.1077; // (0.1/80)^(1/3)
+  return mdd - 0.06;
 }
 
 /** Clean/config CL0 and CLmax at Mach M. */
@@ -108,7 +108,8 @@ export function aeroCoefficients(a: AeroData, alpha: number, beta: number, M: nu
   // drag
   const mcrit = criticalMach(a, CLw);
   const dM = M - mcrit;
-  const CDw = dM > 0 ? 20 * dM * dM * dM * dM : 0;
+  // wave drag: cubic rise from Mcrit reaching dCD/dM = 0.1 (CDw = 0.002) at the Korn MDD = Mcrit + 0.06
+  const CDw = dM > 0 ? 9.26 * dM * dM * dM : 0;
   const e = a.oswald - a.oswaldFlapLoss * cfg.fL;
   const k = (1 / (Math.PI * a.AR * e)) * cfg.geInd;
   const CLind = CLw - 0.1 * cfg.fL; // flapped wings have a shifted drag polar minimum

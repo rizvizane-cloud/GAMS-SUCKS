@@ -13,7 +13,7 @@ export const CORVID_N200 = buildAirliner(info, {
   defaultFuelFrac: 0.32, defaultPayloadKg: 4400, // ~70% MTOW
   radii: { Rx: 0.25, Ry: 0.38, Rz: 0.46, IxzFrac: 0.02 },
   aero: {
-    macFactor: 1.15, sweepHalfChordDeg: 22, sweepQuarterDeg: 25, tc: 0.10, korn: 0.97, fuselageLiftFactor: 1.15,
+    macFactor: 1.15, sweepHalfChordDeg: 22, sweepQuarterDeg: 25, tc: 0.10, korn: 0.935, fuselageLiftFactor: 1.15,
     CL0: 0.45, CLmax: 1.84, CLmin: -1.0,
     dCL0Flap: 0.85, dCLmaxFlap: 0.55, dCL0Slat: 0.05, dCLmaxSlat: 0.42, roundStart: 0.92,
     hsM0: 0.40, hsB: 2.2,

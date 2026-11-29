@@ -13,7 +13,7 @@ export const ALBATROSS_W300 = buildAirliner(info, {
   defaultFuelFrac: 0.30, defaultPayloadKg: 14_500, // ~70% MTOW
   radii: { Rx: 0.27, Ry: 0.37, Rz: 0.46, IxzFrac: 0.02 },
   aero: {
-    macFactor: 1.18, sweepHalfChordDeg: 28, sweepQuarterDeg: 31, tc: 0.10, korn: 0.97, fuselageLiftFactor: 1.15,
+    macFactor: 1.18, sweepHalfChordDeg: 28, sweepQuarterDeg: 31, tc: 0.10, korn: 0.94, fuselageLiftFactor: 1.15,
     CL0: 0.40, CLmax: 1.78, CLmin: -1.0,
     dCL0Flap: 0.80, dCLmaxFlap: 0.50, dCL0Slat: 0.05, dCLmaxSlat: 0.30, roundStart: 0.92,
     hsM0: 0.42, hsB: 1.75,

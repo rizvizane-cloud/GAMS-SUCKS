@@ -55,6 +55,12 @@ export interface Engine {
 
 const LB_LBF_H_TO_KG_N_S = 1 / 3600 / G0; // TSFC lb/(lbf h) == kg/(kgf h) -> kg/(N s)
 
+/** Density ratio of the ISA day at the same pressure (the ambient temperature effect is in the flat-rate term). */
+function flatSigma(c: EngineCond): number {
+  const thetaIsa = c.theta - c.isaDev / 288.15;
+  return c.isaDev === 0 ? c.sigma : c.delta / Math.max(0.5, thetaIsa);
+}
+
 export class Turbofan implements Engine {
   readonly st: EngineState = { running: true, n1: 0, n2: 0, egtC: 15, fuelFlowKgH: 0, thrustN: 0, failed: false, oilPressPsi: 0, oilTempC: 15, vibration: 0 };
   force = 0; slipQ = 0; torque = 0; fuelKgS = 0;
@@ -68,7 +74,9 @@ export class Turbofan implements Engine {
   maxThrust(c: EngineCond): number {
     const d = this.d;
     const s11 = 0.29708; // ISA density ratio at 11 km
-    const lapse = c.sigma >= s11 ? Math.pow(c.sigma, d.densityExp) : Math.pow(s11, d.densityExp) * (c.sigma / s11);
+    // flat rating: below the ISA+15 corner the engine holds the thrust of the ISA day (pressure-altitude density)
+    const sig = flatSigma(c);
+    const lapse = sig >= s11 ? Math.pow(sig, d.densityExp) : Math.pow(s11, d.densityExp) * (sig / s11);
     const fM = 1 - d.thrustMachA * c.M + d.thrustMachB * c.M * c.M;
     const flat = 1 - 0.012 * Math.max(0, c.isaDev - 15);
     return d.staticThrustN * lapse * Math.max(0.05, fM) * flat;
@@ -188,7 +196,7 @@ export class Turboprop implements Engine {
   availPower(c: EngineCond): number {
     const d = this.d;
     const frac = c.otherFailed ? 1 : d.takeoffPowerFrac; // ATPCS-style uptrim on engine failure
-    const thermo = d.flatRateK * Math.pow(c.sigma, 0.75) * (1 + 0.2 * c.M * c.M) * (1 - 0.01 * Math.max(0, c.isaDev - 15));
+    const thermo = d.flatRateK * Math.pow(flatSigma(c), 0.75) * (1 + 0.2 * c.M * c.M) * (1 - 0.01 * Math.max(0, c.isaDev - 15));
     return d.ratedPowerW * frac * Math.min(1, thermo);
   }
   /** profile efficiency vs advance ratio */
