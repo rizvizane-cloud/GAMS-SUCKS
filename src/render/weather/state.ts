@@ -69,9 +69,10 @@ export function resolveTarget(p: WeatherParams, base: WeatherState = CLEAR_STATE
   const t = { ...(p.preset ? PRESET_TARGETS[p.preset] : base) };
   if (p.cover !== undefined) {
     const c = clamp01(p.cover);
-    t.cover = c; t.stratus = c > 0.6 ? clamp01((c - 0.6) / 0.35) : 0; t.overcast = Math.max(t.overcast * 0, t.stratus * 0.9);
-    t.cirrus = clamp01(0.45 * (1 - c));
-    t.cloudBase = p.preset ? t.cloudBase : 2200 - 900 * c;
+    t.cover = c;
+    if (!p.preset) {
+      t.stratus = c > 0.55 ? clamp01((c - 0.55) / 0.4) : 0; t.overcast = t.stratus * 0.9; t.cirrus = clamp01(0.45 * (1 - c)); t.cloudBase = 2200 - 900 * c;
+    }
   }
   if (p.rain !== undefined) {
     const r = clamp01(p.rain);
@@ -88,7 +89,6 @@ export function resolveTarget(p: WeatherParams, base: WeatherState = CLEAR_STATE
   }
   if (p.wind) { t.windX = p.wind.x; t.windZ = p.wind.z; }
   if (p.snow !== undefined) t.snow = p.snow;
-  if (t.storm > 0.5 || (p.rain !== undefined && p.rain > 0.9 && p.cover !== undefined && p.cover > 0.9)) t.storm = Math.max(t.storm, 0.0);
   return t;
 }
 
