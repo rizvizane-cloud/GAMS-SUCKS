@@ -215,7 +215,7 @@ vec3 cirrus(vec3 rd, vec3 sky, vec3 T){
   float fine = fbm2(vec2(q.x * 3.0, q.y * 9.0), 3);
   float cov = mix(0.62, 0.38, uCirrusCover);
   float d = smoothstep(cov, cov + 0.28, n * 0.8 + fine * 0.25);
-  float fade = smoothstep(0.012, 0.09, rd.y);
+  float fade = smoothstep(0.04, 0.22, rd.y);
   float a = d * fade * 0.8;
   float mu = dot(rd, uSunDir);
   float phase = 0.25 + 1.8 * pow(max(mu, 0.0), 9.0) + 0.5 * exp(-4.0 * (1.0 - mu));

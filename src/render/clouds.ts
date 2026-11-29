@@ -76,9 +76,9 @@ float density(vec3 q, vec3 R, float seed, bool detail){
   float env = smoothstep(1.0, 0.25, rr);
   env *= smoothstep(-0.62, -0.30, u.y);                 // flat cumulus base
   env *= 1.0 - 0.28 * smoothstep(0.2, 1.0, u.y) * (1.0 - rr); // slightly thinner towards the top
-  vec3 np = (q + uWindOffset * 0.0) / 1850.0 + vec3(seed * 13.7, seed * 5.3, seed * 9.1) + vec3(uTime * 0.0045, 0.0, uTime * 0.0021);
+  vec3 np = q / 1150.0 + vec3(seed * 13.7, seed * 5.3, seed * 9.1) + vec3(uTime * 0.0045, 0.0, uTime * 0.0021);
   vec4 nz = texture(tNoise, np);
-  float shape = env * 1.55 + (nz.r - 0.5) * 1.3 - 0.52;
+  float shape = env * 1.55 + (nz.r - 0.5) * 1.8 - 0.55;
   float d = clamp(shape * 1.5, 0.0, 1.0);
   if (detail && d > 0.0){
     vec4 nd = texture(tNoise, np * 3.7 + vec3(0.0, uTime * 0.006, 0.0));
@@ -135,20 +135,17 @@ void main(){
         ls *= 1.6;
       }
       od *= sigma;
-      // multiple-scattering octaves: progressively less attenuated, more isotropic
-      float msA = 1.0, msB = 1.0, msC = 1.0; vec3 Ls = vec3(0.0);
+      // multiple-scattering octaves (b = brightness, c = extinction falloff): later octaves are less attenuated
       float atten = 0.0;
-      for (int s = 0; s < 3; s++){
-        float oct = pow(0.5, float(s));
-        float ph = mix(1.0 / (4.0 * PI), phase, oct);
-        atten += oct * exp(-od * oct * 0.9) * ph;
-      }
-      // powder: darkens thin, sun-facing edges slightly, brightens the "inside glow" look
-      float powder = 1.0 - 0.75 * exp(-d * sigma * 140.0 * (0.4 + 0.6 * max(mu, 0.0) * 0.0 + 0.6));
-      powder = mix(1.0, powder, 0.55 * (1.0 - clamp(mu * 0.5 + 0.5, 0.0, 1.0)) + 0.25);
+      atten += 1.00 * exp(-od * 1.00) * phase * 4.0 * PI * 0.15;
+      atten += 0.40 * exp(-od * 0.30) * mix(0.5, phase * 4.0 * PI, 0.4) * 0.15;
+      atten += 0.20 * exp(-od * 0.10) * 0.15;
+      // powder: thin sun-facing rims are slightly darker than the thick core
+      float powder = 1.0 - 0.55 * exp(-d * sigma * 90.0);
+      powder = mix(1.0, powder, 0.5 * (1.0 - clamp(mu * 0.5 + 0.5, 0.0, 1.0)) + 0.3);
       float hf = clamp(q.y / R.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 amb = uAmbient * (0.45 + 0.9 * hf) + uGroundBounce * (1.0 - hf) * 0.35;
-      vec3 J = sunCol * atten * 3.3 * powder + amb * 1.6;
+      vec3 amb = uAmbient * (0.30 + 0.95 * hf * hf) + uGroundBounce * (1.0 - hf) * 0.6;
+      vec3 J = sunCol * atten * powder + amb * 1.5;
       float stepT = exp(-ext * dt);
       acc += Tr * (1.0 - stepT) * J;
       if (tHit < 0.0 && Tr < 0.7) tHit = t;
@@ -161,8 +158,8 @@ void main(){
   if (alpha <= 0.0005) discard;
   // aerial perspective towards the horizon haze colour
   float dist = (tHit > 0.0 ? tHit : (t0 + t1) * 0.5);
-  float fd = distance(ro, vCenter) ;
-  float f = 1.0 - exp(-pow(max(dist + length(ro - (ro + rd * 0.0)) * 0.0, 0.0) * 0.0 + fd * uFogDensity, 2.0));
+  float fd = max(dist, 1.0) ;
+  float f = 1.0 - exp(-pow(distance(ro, vCenter) * uFogDensity, 2.0));
   acc = mix(acc, uFogColor * alpha, f);
   gl_FragColor = vec4(acc, alpha);
 }
@@ -224,7 +221,6 @@ export class CloudLayer {
       blendDstAlpha: OneMinusSrcAlphaFactor,
       fog: false,
     });
-    (this.material as ShaderMaterial & { glslVersion: string | null }).glslVersion = null;
     this.mesh = new InstancedMesh(this.geom, this.material, MAX_INSTANCES);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;

@@ -22,7 +22,7 @@ const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: { top: { value: new THREE.Color(0.18, 0.38, 0.8) }, hor: { value: fogColor }, sun: { value: new THREE.Vector3() } },
   vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position.z = gl_Position.w; }',
-  fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 sun; varying vec3 vD; void main(){ vec3 d = normalize(vD); float t = pow(clamp(d.y,0.0,1.0),0.5); vec3 c = mix(hor, top, t); float s = max(dot(d,sun),0.0); c += vec3(1.0,0.9,0.7)*(pow(s,600.0)*30.0 + pow(s,8.0)*0.1); gl_FragColor = vec4(c,1.0); #include <tonemapping_fragment>\n #include <colorspace_fragment>\n }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 sun; varying vec3 vD; void main(){ vec3 d = normalize(vD); float t = pow(clamp(d.y,0.0,1.0),0.5); vec3 c = mix(hor, top, t); float s = max(dot(d,sun),0.0); c += vec3(1.0,0.9,0.7)*(pow(s,600.0)*30.0 + pow(s,8.0)*0.1); gl_FragColor = vec4(c,1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
 });
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 16, 8), skyMat);
 sky.frustumCulled = false;

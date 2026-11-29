@@ -371,5 +371,6 @@ export function createTerrainMaterial(u: WorldUniforms): THREE.ShaderMaterial {
     uniforms,
     fog: true,
     lights: false,
+    side: THREE.DoubleSide,
   });
 }

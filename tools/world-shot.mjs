@@ -17,7 +17,7 @@ const SHOTS = {
   apron: 'x=60&z=480&agl=60&yaw=20&pitch=-14&sun=35&saz=200',
 };
 
-const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
+const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let ready = false;
 vite.stdout.on('data', (d) => { if (String(d).includes('Local')) ready = true; });
 vite.stderr.on('data', (d) => process.stderr.write(d));
@@ -44,5 +44,5 @@ try {
   }
 } finally {
   await browser.close();
-  vite.kill();
+  try { process.kill(-vite.pid); } catch {}
 }

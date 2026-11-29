@@ -11,10 +11,10 @@ const SHOTS = {
 };
 const only = process.argv.slice(2);
 mkdirSync('screenshots', { recursive: true });
-const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
+const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let log = '';
 vite.stdout.on('data', (d) => (log += d)); vite.stderr.on('data', (d) => (log += d));
-const kill = () => { try { vite.kill('SIGTERM'); } catch {} };
+const kill = () => { try { process.kill(-vite.pid, 'SIGKILL'); } catch {} };
 process.on('exit', kill); process.on('SIGINT', () => { kill(); process.exit(1); });
 try {
   for (let i = 0; i < 100 && !log.includes('Local'); i++) await new Promise((r) => setTimeout(r, 200));
@@ -32,4 +32,4 @@ try {
     await page.close();
   }
   await browser.close();
-} finally { kill(); }
+} finally { kill(); process.exit(0); }
