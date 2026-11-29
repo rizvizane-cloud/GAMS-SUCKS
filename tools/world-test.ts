@@ -77,6 +77,8 @@ if (el < 0) { // crude night: dim lights, fog and sky
   fogColor.setRGB(0.05, 0.07, 0.12); skyMat.uniforms.top.value.setRGB(0.01, 0.02, 0.05);
 }
 
+if (q.has('nl')) world.setNightLights(num('nl', 0));
+if (q.has('wet')) world.setWeather(num('wet', 0));
 (window as any).__world = world;
 (window as any).__ready = false;
 let frames = 0;

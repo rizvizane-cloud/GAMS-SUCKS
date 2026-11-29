@@ -28,6 +28,16 @@ export function hash01(x: number, y: number, seed: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+/** PCG hash identical to GLSL pcg_()/hash21_() in glslCommon.ts (so CPU and shader agree on cell ids). */
+export function pcg(v: number): number {
+  const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0;
+  const w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0;
+  return ((w >>> 22) ^ w) >>> 0;
+}
+export function pcgHash21(x: number, y: number): number {
+  return pcg(((x | 0) >>> 0) + pcg((y | 0) >>> 0)) / 4294967295;
+}
+
 export function clamp(x: number, a: number, b: number): number {
   return x < a ? a : x > b ? b : x;
 }

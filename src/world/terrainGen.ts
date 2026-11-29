@@ -8,6 +8,9 @@
  *   mat      (4)  grass, dirt, rock, snow weights
  *   env      (4)  morph dy (height of the coarser parent LOD minus own height), lod size, forest, farm
  *   misc     (2)  skirt drop, occlusion
+ *   ext      (4)  u8: urban, river channel, moisture, urban core
+ *   hor      (8)  u8 (2 x u4): horizon tangents (sqrt coded) in 8 compass directions (angle i*45deg from +x towards +z)
+ *   flow     (4)  i8: river flow direction xz
  * The topology (index buffer) is identical for every chunk and built once by buildChunkIndices().
  */
 import { Heightfield, Landcover, newLandcover } from './heightfield';
@@ -25,6 +28,9 @@ export interface ChunkData {
   mat: Float32Array;
   env: Float32Array;
   misc: Float32Array;
+  ext: Uint8Array;
+  hor: Uint8Array;
+  flow: Int8Array;
   minY: number;
   maxY: number;
 }
@@ -75,6 +81,12 @@ export interface ChunkParams {
 }
 
 const lc: Landcover = newLandcover();
+export const HOR_DIRS = 8;
+export const HOR_STEPS = 6;
+export const HOR_MAXTAN = 1.5;
+const HOR_DX = new Float64Array(HOR_DIRS), HOR_DZ = new Float64Array(HOR_DIRS);
+for (let i = 0; i < HOR_DIRS; i++) { HOR_DX[i] = Math.cos((i / HOR_DIRS) * Math.PI * 2); HOR_DZ[i] = Math.sin((i / HOR_DIRS) * Math.PI * 2); }
+const enc = (v: number) => Math.round(255 * Math.sqrt(Math.min(Math.max(v, 0), HOR_MAXTAN) / HOR_MAXTAN));
 
 export function generateChunk(hf: Heightfield, p: ChunkParams): ChunkData {
   const N = CHUNK_N;
@@ -82,20 +94,48 @@ export function generateChunk(hf: Heightfield, p: ChunkParams): ChunkData {
   const step = size / N;
   const M = N + 3; // 1-ring border for normals
   const H = new Float64Array(M * M);
+  const RV = new Float32Array(M * M);
   for (let j = 0; j < M; j++) {
     const z = p.z0 + (j - 1) * step;
     for (let i = 0; i < M; i++) {
       const x = p.x0 + (i - 1) * step;
       H[j * M + i] = hf.heightAt(x, z);
+      RV[j * M + i] = hf.lastRiver;
     }
   }
   const hAt = (i: number, j: number) => H[(j + 1) * M + (i + 1)];
+  const rAt = (i: number, j: number) => RV[(j + 1) * M + (i + 1)];
+
+  // horizon table on a 5x5 lattice (every 8 cells), bilinearly interpolated to the vertices
+  const LAT = 5;
+  const latStep = N / (LAT - 1);
+  const horLat = new Float32Array(LAT * LAT * HOR_DIRS);
+  const base = Math.min(Math.max(size / 6, 60), 6000);
+  for (let b = 0; b < LAT; b++) {
+    for (let a = 0; a < LAT; a++) {
+      const gi = Math.round(a * latStep), gj = Math.round(b * latStep);
+      const h0 = hAt(gi, gj);
+      const wx = p.x0 + gi * step, wz = p.z0 + gj * step;
+      for (let d = 0; d < HOR_DIRS; d++) {
+        let tmax = 0;
+        let dist = base;
+        for (let k = 0; k < HOR_STEPS; k++, dist *= 2) {
+          const t = (hf.heightAt(wx + HOR_DX[d] * dist, wz + HOR_DZ[d] * dist) - h0) / dist;
+          if (t > tmax) tmax = t;
+        }
+        horLat[(b * LAT + a) * HOR_DIRS + d] = tmax;
+      }
+    }
+  }
 
   const position = new Float32Array(VERTS_TOTAL * 3);
   const normal = new Float32Array(VERTS_TOTAL * 3);
   const mat = new Float32Array(VERTS_TOTAL * 4);
   const env = new Float32Array(VERTS_TOTAL * 4);
   const misc = new Float32Array(VERTS_TOTAL * 2);
+  const ext = new Uint8Array(VERTS_TOTAL * 4);
+  const hor = new Uint8Array(VERTS_TOTAL * 8);
+  const flow = new Int8Array(VERTS_TOTAL * 4);
 
   const half = size / 2;
   let minY = Infinity;
@@ -123,7 +163,20 @@ export function generateChunk(hf: Heightfield, p: ChunkParams): ChunkData {
       // cavity / occlusion from the Laplacian
       const lap = (hAt(i - 1, j) + hAt(i + 1, j) + hAt(i, j - 1) + hAt(i, j + 1)) * 0.25 - h;
       const cav = Math.max(-1, Math.min(1, lap / (step * 0.55)));
-      misc[v * 2 + 1] = 1 - 0.38 * Math.max(0, cav) + 0.12 * Math.max(0, -cav);
+      // horizon (bilinear from the lattice)
+      const fa = Math.min(i / latStep, LAT - 1 - 1e-6), fb = Math.min(j / latStep, LAT - 1 - 1e-6);
+      const ia = Math.floor(fa), ib = Math.floor(fb);
+      const ta = fa - ia, tb = fb - ib;
+      let horMean = 0;
+      for (let d = 0; d < HOR_DIRS; d++) {
+        const v00 = horLat[(ib * LAT + ia) * HOR_DIRS + d], v10 = horLat[(ib * LAT + ia + 1) * HOR_DIRS + d];
+        const v01 = horLat[((ib + 1) * LAT + ia) * HOR_DIRS + d], v11 = horLat[((ib + 1) * LAT + ia + 1) * HOR_DIRS + d];
+        const hv = (v00 * (1 - ta) + v10 * ta) * (1 - tb) + (v01 * (1 - ta) + v11 * ta) * tb;
+        hor[v * 8 + d] = enc(hv);
+        horMean += Math.min(hv, 1);
+      }
+      horMean /= HOR_DIRS;
+      misc[v * 2 + 1] = (1 - 0.38 * Math.max(0, cav) + 0.12 * Math.max(0, -cav)) * (1 - 0.55 * horMean);
       // morph target: height the parent (2x coarser) LOD would have at this vertex
       let target = h;
       const oi = i & 1;
@@ -132,7 +185,7 @@ export function generateChunk(hf: Heightfield, p: ChunkParams): ChunkData {
       else if (oi === 0 && oj === 1) target = 0.5 * (hAt(i, j - 1) + hAt(i, j + 1));
       else if (oi === 1 && oj === 1) target = 0.5 * (hAt(i - 1, j - 1) + hAt(i + 1, j + 1));
       // land cover
-      hf.landcover(wx, wz, h, normal[v * 3 + 1], lc);
+      hf.landcover(wx, wz, h, normal[v * 3 + 1], lc, rAt(i, j));
       mat[v * 4] = lc.grass;
       mat[v * 4 + 1] = lc.dirt;
       mat[v * 4 + 2] = lc.rock;
@@ -141,6 +194,12 @@ export function generateChunk(hf: Heightfield, p: ChunkParams): ChunkData {
       env[v * 4 + 1] = size;
       env[v * 4 + 2] = lc.forest;
       env[v * 4 + 3] = lc.farm;
+      ext[v * 4] = Math.round(lc.urban * 255);
+      ext[v * 4 + 1] = Math.round(lc.riverCh * 255);
+      ext[v * 4 + 2] = Math.round(lc.moist * 255);
+      ext[v * 4 + 3] = Math.round(lc.core * 255);
+      flow[v * 4] = Math.round(lc.flowX * 127);
+      flow[v * 4 + 1] = Math.round(lc.flowZ * 127);
     }
   }
 
@@ -158,7 +217,10 @@ export function generateChunk(hf: Heightfield, p: ChunkParams): ChunkData {
       env.copyWithin(dst * 4, src * 4, src * 4 + 4);
       misc[dst * 2] = drop;
       misc[dst * 2 + 1] = misc[src * 2 + 1];
+      ext.copyWithin(dst * 4, src * 4, src * 4 + 4);
+      hor.copyWithin(dst * 8, src * 8, src * 8 + 8);
+      flow.copyWithin(dst * 4, src * 4, src * 4 + 4);
     }
   }
-  return { size, x0: p.x0, z0: p.z0, position, normal, mat, env, misc, minY, maxY };
+  return { size, x0: p.x0, z0: p.z0, position, normal, mat, env, misc, ext, hor, flow, minY, maxY };
 }

@@ -10,6 +10,12 @@ export interface WorldUniforms {
   /** 0 = full day, 1 = night (drives light intensity) */
   night: { value: number };
   offset: { value: THREE.Vector3 };
+  /** 0..1 global wetness (rain): darkens and glossifies surfaces */
+  wet: { value: number };
+  /** 0..1 artificial lights level (windows, street lamps, cars); auto from the sun elevation unless overridden */
+  lights: { value: number };
+  /** manual override of `lights` (null = automatic) */
+  lightsOverride: number | null;
   cloudMap: { value: THREE.Texture };
   cloudCenter: { value: THREE.Vector2 };
   cloudHalf: { value: number };
@@ -27,6 +33,9 @@ export function createWorldUniforms(): WorldUniforms {
     time: { value: 0 },
     night: { value: 0 },
     offset: { value: new THREE.Vector3() },
+    wet: { value: 0 },
+    lights: { value: 0 },
+    lightsOverride: null,
     cloudMap: { value: WHITE },
     cloudCenter: { value: new THREE.Vector2() },
     cloudHalf: { value: 0 },
@@ -70,11 +79,18 @@ export function updateWorldLighting(u: WorldUniforms, sunDir: THREE.Vector3, fog
   u.night.value = 1 - day;
 }
 
+/** Artificial-light level from the sun elevation (lights come on around dusk), unless overridden. */
+export function updateLights(u: WorldUniforms) {
+  if (u.lightsOverride !== null) { u.lights.value = u.lightsOverride; return; }
+  const e = u.sunDir.value.y;
+  u.lights.value = 1 - sstep(-0.13, 0.06, e);
+}
+
 /** The uniform objects every world material shares (by reference). */
 export function sharedUniforms(u: WorldUniforms) {
   return {
     uSunDir: u.sunDir, uSunColor: u.sunColor, uSkyColor: u.skyColor, uGroundColor: u.groundColor, uTime: u.time,
-    uOffset: u.offset, uCloudMap: u.cloudMap, uCloudCenter: u.cloudCenter, uCloudHalf: u.cloudHalf,
+    uOffset: u.offset, uWet: u.wet, uLights: u.lights, uNight: u.night, uCloudMap: u.cloudMap, uCloudCenter: u.cloudCenter, uCloudHalf: u.cloudHalf,
   };
 }
 

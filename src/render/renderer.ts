@@ -1,5 +1,6 @@
 /**
- * Renderer + lightweight HDR post pipeline.
+ * Renderer + post pipeline (see postfx/pipeline.ts for the pass graph, shadows.ts for cascaded shadows, shaderPatch.ts for the global
+ * shader integration: shadow receivers, height fog, wetness).
  *
  * DEPTH PRECISION (0.1 m .. 200+ km): when the GPU exposes EXT_clip_control we use three's `reversedDepthBuffer`
  * together with a 32-bit FLOAT depth attachment. Reversed-Z puts the float's dense precision near zero at the far
@@ -9,30 +10,59 @@
  * missing (rare on desktop, common on old mobile) we fall back to `logarithmicDepthBuffer` - our own shaders include the
  * logdepth chunks, so they work in both modes. Custom ShaderMaterials written by other modules must keep using the
  * standard `projectionMatrix` (never `gl_FragCoord.z` arithmetic) and should `#include <logdepthbuf_*>` for the fallback.
+ * The post passes read the scene depth in all three modes (reversed / standard / logarithmic).
  *
- * PIPELINE: scene -> MSAA half-float HDR target -> (soft-threshold + 13-tap dual-filter bloom chain) -> composite
- * (bloom add, vignette, tone mapping, sRGB, film grain) -> canvas.
+ * PUBLIC API ADDITIONS (all optional, signatures of the originals are unchanged):
+ *   setPostEffects({ ao, aa, godRays, lensFlare, chromatic, dof, grade, sharpen, autoExposure, exposureBias, aoRadius, motionBlur, ... })
+ *   setInteriorFocus({ distance, range, strength } | null)     gentle DOF for cockpit / cabin views
+ *   setInsideAircraft(bool)                                     windscreen droplets + interior exposure
+ *   setDynamicResolution({ targetMs, min, max, enabled } | null)
+ *   getPostEffects(), snapAdaptation(), setTimeStep(dt | null), dynamicScale, postStats()
+ *   scene.userData.registerShadowReceiver(material) / registerWetSurface(material) / wetness  (see shaderPatch.ts)
  */
 import {
-  ACESFilmicToneMapping, AgXToneMapping, BufferGeometry, DepthFormat, DepthTexture, Float32BufferAttribute, FloatType, HalfFloatType,
-  LinearFilter, Mesh, NoBlending, AdditiveBlending, OrthographicCamera, PCFShadowMap, PerspectiveCamera, RGBAFormat, Scene, ShaderMaterial,
-  SRGBColorSpace, Vector2, Camera, WebGLRenderTarget, WebGLRenderer, ToneMapping, ClampToEdgeWrapping,
+  ACESFilmicToneMapping, Camera, PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Scene, Vector2, WebGLRenderer, ToneMapping,
 } from 'three';
 import type { SkyHooks } from './sky';
 import { renderState } from './state';
 import type { CloudQuality } from './clouds';
+import { PostPipeline, POST_PRESETS, PostSettings, PostFrameInputs } from './postfx/pipeline';
+import { dynResStep, DynResState } from './postfx/grade';
+import { installShaderPatches, osUniforms, registerShadowReceiver, registerWetSurface } from './shaderPatch';
 
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 
 interface QualityPreset {
   maxPixelRatio: number; samples: number; shadowMap: number; clouds: CloudQuality; bloom: boolean; bloomLevels: number;
+  /** cascaded shadow maps rendered (1..4) and PCF taps per lookup */
+  cascades: number; shadowTaps: number;
+  /** rain/snow particle budget */
+  particles: number;
+  post: PostSettings;
 }
 export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
-  low: { maxPixelRatio: 1, samples: 0, shadowMap: 1024, clouds: 'low', bloom: false, bloomLevels: 3 },
-  medium: { maxPixelRatio: 1.25, samples: 2, shadowMap: 2048, clouds: 'medium', bloom: true, bloomLevels: 4 },
-  high: { maxPixelRatio: 2, samples: 4, shadowMap: 2048, clouds: 'high', bloom: true, bloomLevels: 5 },
-  ultra: { maxPixelRatio: 2, samples: 4, shadowMap: 4096, clouds: 'ultra', bloom: true, bloomLevels: 5 },
+  low: { maxPixelRatio: 1, samples: 0, shadowMap: 1024, clouds: 'low', bloom: true, bloomLevels: 3, cascades: 2, shadowTaps: 4, particles: 2500, post: POST_PRESETS.low },
+  medium: { maxPixelRatio: 1.25, samples: 2, shadowMap: 1024, clouds: 'medium', bloom: true, bloomLevels: 4, cascades: 3, shadowTaps: 6, particles: 6000, post: POST_PRESETS.medium },
+  high: { maxPixelRatio: 2, samples: 4, shadowMap: 2048, clouds: 'high', bloom: true, bloomLevels: 5, cascades: 4, shadowTaps: 8, particles: 12000, post: POST_PRESETS.high },
+  ultra: { maxPixelRatio: 2, samples: 4, shadowMap: 2048, clouds: 'ultra', bloom: true, bloomLevels: 6, cascades: 4, shadowTaps: 12, particles: 20000, post: POST_PRESETS.ultra },
 };
+
+type Amount = number | boolean;
+export interface PostEffectOptions {
+  bloom?: number; vignette?: number; grain?: number;
+  toneMapping?: 'filmic' | 'aces' | 'agx';
+  /** ambient occlusion strength (0/false = off) */
+  ao?: Amount; aoRadius?: number;
+  /** anti-aliasing on top of MSAA: 'taa' | 'none' (or boolean) */
+  aa?: 'taa' | 'none' | boolean;
+  godRays?: Amount; lensFlare?: Amount; chromatic?: Amount; dof?: Amount; grade?: Amount; sharpen?: Amount;
+  autoExposure?: Amount; exposureBias?: number; motionBlur?: Amount;
+  /** forget every override set so far (back to the quality preset) */
+  reset?: boolean;
+}
+
+export interface InteriorFocus { distance: number; range: number; strength: number }
+export interface DynamicResolutionOptions { targetMs?: number; min?: number; max?: number; enabled?: boolean }
 
 export interface RendererHandle {
   renderer: WebGLRenderer;
@@ -43,92 +73,29 @@ export interface RendererHandle {
   render(camera: Camera): void;
   setQuality(q: QualityLevel): void;
   quality: QualityLevel;
-  /** 0.5..1 multiplier on the pixel ratio, for dynamic resolution scaling driven by the integrator's frame timer. */
+  /** 0.35..1 multiplier on the internal render resolution (the canvas keeps its size), e.g. for the integrator's own scaling. */
   setRenderScale(s: number): void;
-  setPostEffects(o: { bloom?: number; vignette?: number; grain?: number; toneMapping?: 'aces' | 'agx' }): void;
+  setPostEffects(o: PostEffectOptions): void;
+  getPostEffects(): PostSettings;
+  /** Gentle depth of field for cockpit/cabin views: focus at `distance` m, sharp within +/- `range`, `strength` 0..1. Pass null to disable. */
+  setInteriorFocus(o: Partial<InteriorFocus> | null): void;
+  /** true while the camera is inside the aircraft: enables windscreen rain droplets and the interior exposure behaviour. */
+  setInsideAircraft(inside: boolean): void;
+  /** Hold a target frame time by scaling the internal resolution (steps of 5 %, hysteresis). `null` / `{enabled:false}` turns it off. */
+  setDynamicResolution(o: DynamicResolutionOptions | null): void;
+  /** Resolution scale chosen by dynamic resolution (1 when off). */
+  readonly dynamicScale: number;
+  /** Skip eye-adaptation / grade smoothing on the next frame (scene load, teleports, screenshots). */
+  snapAdaptation(): void;
+  /** Use a fixed delta time (s) for post temporal filters instead of the wall clock (deterministic captures); null = wall clock. */
+  setTimeStep(dt: number | null): void;
   /** true when reversed-Z + float depth is active (otherwise logarithmic depth). */
   readonly reversedDepth: boolean;
   /** Draw calls / triangles of the last render() (summed over passes), for the integrator's perf overlay. */
   stats(): { calls: number; triangles: number };
+  postStats(): { frameMs: number; internalWidth: number; internalHeight: number; scale: number; taa: boolean };
   dispose(): void;
 }
-
-const FS_VERT = /* glsl */ `
-varying vec2 vUv;
-void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`;
-
-const DOWN_FRAG = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform sampler2D tSrc;
-uniform vec2 uTexel;     // 1/size of the SOURCE
-uniform float uFirst;    // 1 on the first level: soft threshold + firefly clamp
-uniform float uThreshold;
-uniform float uExposure;
-vec3 pre(vec3 c){
-  vec3 x = c * uExposure;
-  float l = max(max(x.r, x.g), x.b);
-  float soft = clamp(l - uThreshold + 0.5, 0.0, 1.0); soft = soft * soft * 0.5;
-  float w = max(soft, l - uThreshold) / max(l, 1e-4);
-  x = min(x * w, vec3(10.0));
-  return x;
-}
-vec3 fetch(vec2 uv){ vec3 c = texture2D(tSrc, uv).rgb; return uFirst > 0.5 ? pre(c) : c; }
-void main(){
-  vec2 t = uTexel;
-  vec3 a = fetch(vUv + t * vec2(-2.0, -2.0)), b = fetch(vUv + t * vec2(0.0, -2.0)), c = fetch(vUv + t * vec2(2.0, -2.0));
-  vec3 d = fetch(vUv + t * vec2(-2.0, 0.0)),  e = fetch(vUv),                         f = fetch(vUv + t * vec2(2.0, 0.0));
-  vec3 g = fetch(vUv + t * vec2(-2.0, 2.0)),  h = fetch(vUv + t * vec2(0.0, 2.0)),   i = fetch(vUv + t * vec2(2.0, 2.0));
-  vec3 j = fetch(vUv + t * vec2(-1.0, -1.0)), k = fetch(vUv + t * vec2(1.0, -1.0));
-  vec3 l = fetch(vUv + t * vec2(-1.0, 1.0)),  m = fetch(vUv + t * vec2(1.0, 1.0));
-  vec3 col = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
-
-const UP_FRAG = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform sampler2D tSrc;
-uniform vec2 uTexel;   // 1/size of the SOURCE (the smaller mip)
-uniform float uWeight;
-void main(){
-  vec2 t = uTexel * 1.0;
-  vec3 col = texture2D(tSrc, vUv).rgb * 4.0;
-  col += texture2D(tSrc, vUv + vec2(-t.x, 0.0)).rgb * 2.0 + texture2D(tSrc, vUv + vec2(t.x, 0.0)).rgb * 2.0;
-  col += texture2D(tSrc, vUv + vec2(0.0, -t.y)).rgb * 2.0 + texture2D(tSrc, vUv + vec2(0.0, t.y)).rgb * 2.0;
-  col += texture2D(tSrc, vUv + vec2(-t.x, -t.y)).rgb + texture2D(tSrc, vUv + vec2(t.x, -t.y)).rgb;
-  col += texture2D(tSrc, vUv + vec2(-t.x, t.y)).rgb + texture2D(tSrc, vUv + vec2(t.x, t.y)).rgb;
-  gl_FragColor = vec4(col * (1.0 / 16.0) * uWeight, 1.0);
-}
-`;
-
-const COMPOSITE_FRAG = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform sampler2D tScene;
-uniform sampler2D tBloom;
-uniform float uBloom;
-uniform float uVignette;
-uniform float uGrain;
-uniform float uTime;
-uniform float uAspect;
-uniform float uExposure;
-float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-void main(){
-  vec3 c = texture2D(tScene, vUv).rgb;
-  c += texture2D(tBloom, vUv).rgb * (uBloom / max(uExposure, 1e-4));
-  vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
-  float v = smoothstep(0.35, 1.05, length(q) * 1.25);
-  c *= 1.0 - uVignette * v;
-  gl_FragColor = vec4(c, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  float g = hash12(gl_FragCoord.xy + fract(uTime) * 311.7) - 0.5;
-  gl_FragColor.rgb += g * uGrain * (1.0 - 0.6 * dot(gl_FragColor.rgb, vec3(0.333)));
-}
-`;
 
 function supportsClipControl(): boolean {
   try {
@@ -145,7 +112,10 @@ export interface RendererOptions {
   forceLogDepth?: boolean;
 }
 
+const DEFAULT_ON: Partial<Record<keyof PostSettings, number>> = { ao: 1, godRays: 1, lensFlare: 1, chromatic: 0.004, dof: 1, grade: 1, sharpen: 0.2, autoExposure: 0.8, motionBlur: 0.5 };
+
 export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptions = {}): RendererHandle {
+  installShaderPatches();
   const wantReversed = !options.forceLogDepth && supportsClipControl();
   const renderer = new WebGLRenderer({
     canvas, antialias: false, alpha: false, stencil: false, depth: true,
@@ -165,148 +135,106 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
 
   const scene = new Scene();
   scene.userData.renderer = renderer;
+  scene.userData.registerShadowReceiver = registerShadowReceiver;
+  scene.userData.registerWetSurface = registerWetSurface;
+  /** shared `{ value: 0..1 }` uniform object: surface wetness (rain). Custom shaders: `uniforms.uWet = scene.userData.wetness`. */
+  scene.userData.wetness = osUniforms.osWet;
 
   let quality: QualityLevel = 'high';
   let preset = QUALITY_PRESETS[quality];
-  let renderScale = 1;
-  let bloomStrength = 0.10, vignette = 0.28, grain = 0.018;
+  let userScale = 1;
+  let overrides: Partial<PostSettings> = {};
+  const effective = (): PostSettings => ({ ...preset.post, ...overrides });
+  let post = new PostPipeline(renderer, reversedDepth, !reversedDepth, effective());
+  post.setSamples(preset.samples);
+  post.setBloomLevels(preset.bloomLevels);
 
-  // ---- fullscreen helpers ---------------------------------------------------------------------------------------
-  const triGeo = new BufferGeometry();
-  triGeo.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  triGeo.setAttribute('uv', new Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
-  const quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const quadScene = new Scene();
-  const quad = new Mesh(triGeo, undefined);
-  quad.frustumCulled = false;
-  quadScene.add(quad);
+  // dynamic resolution
+  let dyn: { opts: Required<DynamicResolutionOptions>; state: DynResState } | null = null;
+  let dynScale = 1;
+  let lastNow = 0;
+  let frameMs = 16.7;
+  let fixedDt: number | null = null;
+  let inside = false;
+  let interior: InteriorFocus | null = null;
+  let snap = false;
 
-  const downMat = new ShaderMaterial({
-    vertexShader: FS_VERT, fragmentShader: DOWN_FRAG, depthTest: false, depthWrite: false, blending: NoBlending, toneMapped: false,
-    uniforms: { tSrc: { value: null }, uTexel: { value: new Vector2() }, uFirst: { value: 0 }, uThreshold: { value: 1 }, uExposure: { value: 1 } },
-  });
-  const upMat = new ShaderMaterial({
-    vertexShader: FS_VERT, fragmentShader: UP_FRAG, depthTest: false, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
-    uniforms: { tSrc: { value: null }, uTexel: { value: new Vector2() }, uWeight: { value: 1 } },
-  });
-  const compMat = new ShaderMaterial({
-    vertexShader: FS_VERT, fragmentShader: COMPOSITE_FRAG, depthTest: false, depthWrite: false, blending: NoBlending, toneMapped: true,
-    uniforms: {
-      tScene: { value: null }, tBloom: { value: null }, uBloom: { value: bloomStrength }, uVignette: { value: vignette },
-      uGrain: { value: grain }, uTime: { value: 0 }, uAspect: { value: 1 }, uExposure: { value: 1 },
-    },
-  });
-
-  // ---- render targets -------------------------------------------------------------------------------------------
-  let sceneRT: WebGLRenderTarget | null = null;
-  let mips: WebGLRenderTarget[] = [];
-  let width = 1, height = 1;
-
-  function makeSceneTarget(w: number, h: number): WebGLRenderTarget {
-    const rt = new WebGLRenderTarget(w, h, {
-      type: HalfFloatType, format: RGBAFormat, samples: preset.samples, depthBuffer: true, stencilBuffer: false,
-      minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false,
-    });
-    if (reversedDepth) {
-      // 32-bit float depth is what makes reversed-Z worthwhile (see header comment).
-      const dt = new DepthTexture(w, h, FloatType);
-      dt.format = DepthFormat;
-      rt.depthTexture = dt;
-    }
-    return rt;
-  }
-  function makeMip(w: number, h: number): WebGLRenderTarget {
-    return new WebGLRenderTarget(Math.max(1, w), Math.max(1, h), {
-      type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter,
-      wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, generateMipmaps: false,
-    });
-  }
-  function allocTargets() {
-    sceneRT?.dispose(); sceneRT?.depthTexture?.dispose();
-    mips.forEach((m) => m.dispose());
-    sceneRT = makeSceneTarget(width, height);
-    mips = [];
-    if (preset.bloom) {
-      let w = width >> 1, h = height >> 1;
-      for (let i = 0; i < preset.bloomLevels; i++) { mips.push(makeMip(w, h)); w >>= 1; h >>= 1; }
-    }
-  }
+  let canvasW = 1, canvasH = 1;
+  const effScale = () => Math.max(0.35, Math.min(1, userScale * dynScale));
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio) * renderScale;
+    const dpr = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio);
     const cssW = canvas.clientWidth || canvas.width || 1, cssH = canvas.clientHeight || canvas.height || 1;
     renderer.setPixelRatio(dpr);
     renderer.setSize(cssW, cssH, false);
     const v = renderer.getDrawingBufferSize(new Vector2());
-    width = Math.max(2, v.x); height = Math.max(2, v.y);
-    allocTargets();
+    canvasW = Math.max(2, v.x); canvasH = Math.max(2, v.y);
+    post.resize(canvasW, canvasH, effScale());
   }
 
-  function pass(mat: ShaderMaterial, target: WebGLRenderTarget | null, clear: boolean) {
-    quad.material = mat;
-    renderer.setRenderTarget(target);
-    renderer.autoClear = clear;
-    renderer.render(quadScene, quadCam);
-    renderer.autoClear = true;
-  }
-
-  let time = 0;
+  let started = false;
   function render(camera: Camera) {
+    const now = performance.now();
+    if (lastNow > 0) {
+      const ms = Math.min(250, now - lastNow);
+      frameMs += (ms - frameMs) * 0.1;
+      if (dyn && dyn.opts.enabled) {
+        dyn.state = dynResStep(dyn.state, ms, { targetMs: dyn.opts.targetMs, minScale: dyn.opts.min, maxScale: dyn.opts.max });
+        if (Math.abs(dyn.state.scale - dynScale) > 1e-6) { dynScale = dyn.state.scale; post.resize(canvasW, canvasH, effScale()); }
+      }
+    }
+    const dt = fixedDt ?? (lastNow > 0 ? Math.min(0.1, Math.max(0.001, (now - lastNow) / 1000)) : 1 / 60);
+    lastNow = now;
+
     const hooks = scene.userData.openSkies as SkyHooks | undefined;
     hooks?.prepare(renderer);
-    renderer.toneMappingExposure = hooks?.exposure ?? 0.5;
-    renderState.exposure = renderer.toneMappingExposure;
+    const exposure = hooks?.exposure ?? 0.5;
+    renderer.toneMappingExposure = exposure;
+    renderState.exposure = exposure;
     renderState.reversedDepth = reversedDepth;
+    if (!post.sceneTarget) resize();
     if ((camera as PerspectiveCamera).isPerspectiveCamera) {
       const pc = camera as PerspectiveCamera;
-      const aspect = width / height;
+      const aspect = canvasW / canvasH;
       if (Math.abs(pc.aspect - aspect) > 1e-4) { pc.aspect = aspect; pc.updateProjectionMatrix(); }
     }
-    if (!sceneRT) resize();
-    time += 1 / 60;
     renderer.info.reset();
 
-    renderer.setRenderTarget(sceneRT);
-    renderer.clear();
-    renderer.render(scene, camera);
+    const hp = hooks?.post;
+    const fi: PostFrameInputs = {
+      dt, exposure,
+      sunDir: hp?.sunDir ?? DEFAULT_SUN, sunLum: hp?.sunLum ?? 0, sunTint: hp?.sunTint ?? [1, 0.95, 0.85], sunElevDeg: hp?.sunElevDeg ?? 30,
+      night: hp?.night ?? 0, overcast: hp?.overcast ?? 0, fog: hp?.fog ?? 0, rain: hp?.rain ?? 0, flash: hp?.flash ?? 0,
+      insideAircraft: inside, insideCloud: hp?.insideCloud ?? 0, interior,
+    };
+    // shadow filter parameters (taps + per-frame noise offset so TAA integrates the pattern)
+    const sp = osUniforms.osShadowParams.value as { x: number; y: number; z: number; set(x: number, y: number, z: number, w: number): void };
+    const [nx, ny] = post.settings.taa ? post.noiseOffset() : [0, 0];
+    sp.set(preset.shadowTaps, nx, ny, 0);
+    post.settings = effective();
+    if (snap) { post.snapAdaptation(); snap = false; }
+    started = true;
+    post.render(scene, camera, fi, post.settings.toneMapping === 'agx' ? PostPipeline.toneMappingFor('agx') : PostPipeline.toneMappingFor('aces'));
+  }
 
-    let bloomTex = null;
-    if (preset.bloom && mips.length && bloomStrength > 0) {
-      downMat.uniforms.uExposure.value = renderer.toneMappingExposure;
-      downMat.uniforms.uThreshold.value = 0.9;
-      let src: WebGLRenderTarget = sceneRT!;
-      for (let i = 0; i < mips.length; i++) {
-        downMat.uniforms.tSrc.value = src.texture;
-        (downMat.uniforms.uTexel.value as Vector2).set(1 / src.width, 1 / src.height);
-        downMat.uniforms.uFirst.value = i === 0 ? 1 : 0;
-        pass(downMat, mips[i], true);
-        src = mips[i];
-      }
-      for (let i = mips.length - 1; i > 0; i--) {
-        upMat.uniforms.tSrc.value = mips[i].texture;
-        (upMat.uniforms.uTexel.value as Vector2).set(1 / mips[i].width, 1 / mips[i].height);
-        upMat.uniforms.uWeight.value = 1.0;
-        pass(upMat, mips[i - 1], false);
-      }
-      bloomTex = mips[0].texture;
-    }
-    compMat.uniforms.tScene.value = sceneRT!.texture;
-    compMat.uniforms.tBloom.value = bloomTex;
-    compMat.uniforms.uBloom.value = bloomTex ? bloomStrength : 0;
-    compMat.uniforms.uTime.value = time;
-    compMat.uniforms.uAspect.value = width / height;
-    compMat.uniforms.uExposure.value = renderer.toneMappingExposure;
-    if (!bloomTex) compMat.uniforms.tBloom.value = sceneRT!.texture;
-    pass(compMat, null, true);
+  function amount(key: keyof PostSettings, v: Amount | undefined): number | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v === 'number') return v;
+    return v ? (preset.post[key] as number) > 0 ? (preset.post[key] as number) : (DEFAULT_ON[key] ?? 1) : 0;
   }
 
   function setQuality(q: QualityLevel) {
     quality = q; preset = QUALITY_PRESETS[q];
     handle.quality = q;
-    scene.userData.qualityPreset = { shadowMap: preset.shadowMap, clouds: preset.clouds };
+    scene.userData.qualityPreset = { shadowMap: preset.shadowMap, clouds: preset.clouds, cascades: preset.cascades, particles: preset.particles };
     const hooks = scene.userData.openSkies as SkyHooks | undefined;
     hooks?.setShadowMapSize(preset.shadowMap);
+    hooks?.setCascadeCount?.(preset.cascades);
     hooks?.setCloudQuality(preset.clouds);
+    hooks?.setParticleBudget?.(preset.particles);
+    post.setSamples(preset.samples);
+    post.setBloomLevels(preset.bloomLevels);
+    post.settings = effective();
     resize();
   }
 
@@ -314,25 +242,38 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     renderer, scene, quality, reversedDepth,
     resize, render, setQuality,
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
-    setRenderScale(s) { renderScale = Math.max(0.35, Math.min(1, s)); resize(); },
+    postStats: () => ({ frameMs, internalWidth: post.W, internalHeight: post.H, scale: effScale(), taa: post.settings.taa }),
+    setRenderScale(s) { userScale = Math.max(0.35, Math.min(1, s)); post.resize(canvasW, canvasH, effScale()); },
     setPostEffects(o) {
-      if (o.bloom !== undefined) bloomStrength = o.bloom;
-      if (o.vignette !== undefined) { vignette = o.vignette; compMat.uniforms.uVignette.value = vignette; }
-      if (o.grain !== undefined) { grain = o.grain; compMat.uniforms.uGrain.value = grain; }
-      if (o.toneMapping) {
-        renderer.toneMapping = (o.toneMapping === 'agx' ? AgXToneMapping : ACESFilmicToneMapping) as ToneMapping;
-        compMat.needsUpdate = true;
-      }
+      if (o.reset) overrides = {};
+      const set = <K extends keyof PostSettings>(k: K, v: PostSettings[K] | undefined) => { if (v !== undefined) overrides[k] = v; };
+      set('bloom', o.bloom); set('vignette', o.vignette); set('grain', o.grain); set('aoRadius', o.aoRadius); set('exposureBias', o.exposureBias);
+      if (o.toneMapping) { overrides.toneMapping = o.toneMapping; renderer.toneMapping = o.toneMapping === 'agx' ? PostPipeline.toneMappingFor('agx') : ACESFilmicToneMapping; }
+      set('ao', amount('ao', o.ao)); set('godRays', amount('godRays', o.godRays)); set('lensFlare', amount('lensFlare', o.lensFlare));
+      set('chromatic', amount('chromatic', o.chromatic)); set('dof', amount('dof', o.dof)); set('grade', amount('grade', o.grade));
+      set('sharpen', amount('sharpen', o.sharpen)); set('autoExposure', amount('autoExposure', o.autoExposure)); set('motionBlur', amount('motionBlur', o.motionBlur));
+      if (o.aa !== undefined) overrides.taa = o.aa === true || o.aa === 'taa';
+      post.settings = effective();
     },
+    getPostEffects: () => effective(),
+    setInteriorFocus(o) { interior = o === null ? null : { distance: o.distance ?? interior?.distance ?? 0.9, range: o.range ?? interior?.range ?? 0.5, strength: o.strength ?? interior?.strength ?? 1 }; },
+    setInsideAircraft(v) { inside = v; },
+    setDynamicResolution(o) {
+      if (!o || o.enabled === false) { dyn = null; if (dynScale !== 1) { dynScale = 1; post.resize(canvasW, canvasH, effScale()); } return; }
+      dyn = { opts: { targetMs: o.targetMs ?? 16.7, min: o.min ?? 0.5, max: o.max ?? 1, enabled: true }, state: { scale: dynScale, avgMs: 0, cooldown: 30 } };
+    },
+    get dynamicScale() { return dynScale; },
+    snapAdaptation() { snap = true; },
+    setTimeStep(dt) { fixedDt = dt; },
     dispose() {
-      sceneRT?.dispose(); mips.forEach((m) => m.dispose());
-      downMat.dispose(); upMat.dispose(); compMat.dispose(); triGeo.dispose();
+      post.dispose();
       renderer.dispose();
     },
   };
-  void quality;
-  // initial state
-  scene.userData.qualityPreset = { shadowMap: preset.shadowMap, clouds: preset.clouds };
+  void started; void (undefined as unknown as ToneMapping);
+  scene.userData.qualityPreset = { shadowMap: preset.shadowMap, clouds: preset.clouds, cascades: preset.cascades, particles: preset.particles };
   resize();
   return handle;
 }
+
+const DEFAULT_SUN = { x: 0, y: 1, z: 0 } as unknown as import('three').Vector3;

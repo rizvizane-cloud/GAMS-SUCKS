@@ -261,7 +261,7 @@ export class Vegetation {
   enabled = true;
   stats = { cells: 0, pendingCells: 0, treesNear: 0, billboards: 0 };
 
-  constructor(pool: GenPool, private u: WorldUniforms) {
+  constructor(pool: GenPool, private u: WorldUniforms, register?: (m: THREE.Material) => void) {
     this.pool = pool;
     this.group.name = 'vegetation';
     this.bufs = {
@@ -287,6 +287,7 @@ export class Vegetation {
       this.group.add(mesh);
       this.geoms.push(g, geo);
       this.mats.push(mat);
+      register?.(mat);
       this.meshes.push(mesh);
       return g;
     };

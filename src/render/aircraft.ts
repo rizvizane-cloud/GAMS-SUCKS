@@ -1,4 +1,10 @@
 /**
+ * AIRCRAFT MODELS. `buildAircraft(id?)` returns an AircraftModel for any catalog aircraft:
+ *   - 'sparrow-gs1' (default): the original light trainer below, built from parametric geometry (behaviour unchanged).
+ *   - airliners (corvid-n200, albatross-w300, kestrel-t70): composes the exterior model (src/render/airliners/exterior.ts) and the
+ *     interior model (src/render/airliners/interior.ts) under one group; `setControls` animates both, `views` lists the camera
+ *     anchors for `rig.setAircraftViews(model.views)`, `setInteriorView(inside)` toggles hull/interior visibility.
+ *
  * "Sparrow GS-1": an original generic high-wing, single-engine, four-seat trainer (11 m span, ~8.3 m long) built entirely
  * from parametric geometry. Body frame: nose -Z, right +X, up +Y, origin at the CG.
  *
@@ -21,10 +27,26 @@ import { buildGear, GearRig, MAIN_GEAR, NOSE_GEAR, GEAR_BOTTOM_Y } from './gear'
 import { buildCockpit, CockpitRig, PANEL_ASPECT, EYE_POINT } from './cockpit';
 import { ellipsoidGeometry, lerp, mergeGeometries, tubeGeometry, P3, clamp, smooth } from './geom';
 import { renderState } from './state';
+import { AIRCRAFT_CATALOG, DEFAULT_AIRCRAFT, isAirliner, type AircraftId, type ScreenName } from '../aircraft/catalog';
+import type { ExteriorModel, InteriorModel, ViewAnchor } from './airliners/types';
+import { buildAirlinerExterior } from './airliners/exterior';
+import { buildAirlinerInterior } from './airliners/interior';
 
 export { PANEL_ASPECT };
 
 export interface AircraftModel {
+  /** Catalog id of this model. */
+  id: AircraftId;
+  /** Airliners only: the exterior / interior sub-models (also children of `group`). */
+  exterior?: ExteriorModel;
+  interior?: InteriorModel;
+  /** Camera anchors (interior first, then exterior). Empty for the Sparrow (it uses the legacy 'cockpit' camera mode). */
+  views: ViewAnchor[];
+  /** Glass-cockpit display meshes (airliners); empty for the analog Sparrow. */
+  screens: Partial<Record<ScreenName, Mesh>>;
+  setScreenTexture(name: ScreenName, tex: Texture): void;
+  /** Tell the model whether the camera is inside it: hides the hull/windscreen glass (airliner exterior) and shows/hides the interior. */
+  setInteriorView(inside: boolean): void;
   group: Group;
   /** Pilot's eye point (left seat). Parent = aircraft group. Camera should be placed at its world position. */
   cockpitAnchor: Object3D;
@@ -92,7 +114,7 @@ function finFrames(): (s: number) => SectionFrame {
 
 interface LightRig { lens: MeshStandardMaterial; glow: Sprite; baseColor: Color }
 
-export function buildAircraft(): AircraftModel {
+function buildSparrow(): AircraftModel {
   const group = new Group();
   group.name = 'Sparrow GS-1';
   const disposables: { dispose(): void }[] = [];
@@ -400,6 +422,11 @@ export function buildAircraft(): AircraftModel {
   group.traverse((o) => { const m = o as Mesh; if (m.isMesh) { m.frustumCulled = true; } });
 
   return {
+    id: 'sparrow-gs1',
+    views: [],
+    screens: {},
+    setScreenTexture() { /* analog panel: use setPanelTexture */ },
+    setInteriorView() { /* the Sparrow's cabin is always drawn (single hull) */ },
     group,
     cockpitAnchor: cockpit.anchor,
     setControls,
@@ -424,3 +451,72 @@ function ensureNormals(g: BufferGeometry): BufferGeometry {
 }
 
 export { EYE_POINT };
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Airliners: exterior + interior composition
+// ---------------------------------------------------------------------------------------------------------------------
+function buildAirliner(id: AircraftId): AircraftModel {
+  const info = AIRCRAFT_CATALOG[id];
+  const group = new Group();
+  group.name = info.name;
+  let exterior: ExteriorModel;
+  try { exterior = buildAirlinerExterior(id); } catch (err) {
+    // never let a broken exterior take the whole aircraft (and the cockpit view) down
+    console.error('[aircraft] exterior model failed to build, using an empty exterior', err);
+    exterior = { group: new Group(), update() {}, views: [], setInteriorView() {}, lights: { nav: [], strobe: [], beacon: [], landing: [] }, dispose() {} };
+  }
+  const interior = buildAirlinerInterior(id);
+  group.add(exterior.group, interior.group);
+
+  // legacy cockpit anchor (the camera rig looks it up by name): captain's eye
+  const cockpitAnchor = new Object3D();
+  cockpitAnchor.name = 'cockpitAnchor';
+  cockpitAnchor.position.set(info.eyePoint.x, info.eyePoint.y, info.eyePoint.z);
+  group.add(cockpitAnchor);
+
+  const views: ViewAnchor[] = [...interior.views, ...exterior.views];
+  const lights = { nav: true, strobe: true, beacon: true, landing: true };
+  const dummyPanel = new Mesh(); dummyPanel.name = 'panelMount'; dummyPanel.visible = false;
+
+  let lastTime = -1;
+  let inside = false;
+  const gearBottomY = -Math.min(...info.gear.map((g) => g.contact.y), -info.cgHeightAboveGroundM);
+
+  const setInteriorView = (v: boolean) => {
+    inside = v;
+    exterior.setInteriorView(v);
+    interior.group.visible = v;
+  };
+  setInteriorView(false);
+
+  function setControls(c: ControlInputs, s: AircraftState) {
+    const dt = lastTime < 0 ? 0 : clamp(s.time - lastTime, 0, 0.1);
+    lastTime = s.time;
+    exterior.update(c, s, dt);
+    if (inside) interior.update(c, s, dt);
+    const L = exterior.lights;
+    for (const l of L.nav) l.visible = lights.nav;
+    for (const l of L.strobe) l.visible = lights.strobe;
+    for (const l of L.beacon) l.visible = lights.beacon;
+    for (const l of L.landing) l.visible = lights.landing;
+  }
+
+  return {
+    id, exterior, interior, views,
+    screens: interior.screens,
+    setScreenTexture: (name, tex) => interior.setScreenTexture(name, tex),
+    setInteriorView,
+    group, cockpitAnchor, setControls,
+    panelMount: dummyPanel,
+    setPanelTexture() { /* airliners: displays are set per screen with setScreenTexture */ },
+    cockpit: interior.group,
+    lights,
+    gearBottomY,
+    dispose() { exterior.dispose(); interior.dispose(); },
+  };
+}
+
+export function buildAircraft(id: AircraftId = DEFAULT_AIRCRAFT): AircraftModel {
+  return isAirliner(id) ? buildAirliner(id) : buildSparrow();
+}

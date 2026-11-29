@@ -14,6 +14,9 @@ uniform vec3 uOffset;      // render-space position of the world origin (floatin
 uniform sampler2D uCloudMap; // optional ground cloud-shadow map (R: 1 = sunlit); see World.setCloudShadow
 uniform vec2 uCloudCenter;
 uniform float uCloudHalf;
+uniform float uWet;        // 0..1 rain wetness
+uniform float uLights;     // 0..1 artificial lights level (night)
+uniform float uNight;      // 0..1 darkness
 `;
 
 export const GLSL_NOISE = /* glsl */ `

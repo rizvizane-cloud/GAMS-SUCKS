@@ -5,14 +5,16 @@
 import * as THREE from 'three';
 import type { TerrainProvider } from '../contract';
 import { Heightfield, createTerrainProvider, SEA_LEVEL } from './heightfield';
-import { RUNWAY } from './airportLayout';
+import { RUNWAY, AIRPORTS, type AirportInfo } from './airportLayout';
 import { GenPool } from './genPool';
 import { TerrainLOD } from './terrainChunks';
-import { createWorldUniforms, updateWorldLighting, updateFromSceneLights } from './uniforms';
-import { createAirport } from './airport';
+import { createWorldUniforms, updateWorldLighting, updateFromSceneLights, updateLights } from './uniforms';
+import { createAirports } from './airport';
 import { Vegetation } from './vegetation';
+import { Cities } from './cityRender';
 
-export { createTerrainProvider, RUNWAY };
+export { createTerrainProvider, RUNWAY, AIRPORTS };
+export type { AirportInfo };
 export type { TerrainProviderEx } from './heightfield';
 
 export interface World {
@@ -23,6 +25,12 @@ export interface World {
 }
 
 export interface WorldEx extends World {
+  /** The airports (home 'OSKH' first, then 'OSKB'). */
+  readonly airports: typeof AIRPORTS;
+  /** Force the artificial-light level (0..1: windows, street/runway lights, cars); pass null for automatic (from the sun). */
+  setNightLights(level: number | null): void;
+  /** Rain wetness 0..1 (darkens and glossifies ground, roads and props). Also read from `scene.userData.wetness` each frame. */
+  setWeather(wetness: number): void;
   /** Wind the air moves TOWARDS (world frame m/s); animates the windsock. */
   setWind(x: number, z: number): void;
   /** Debug / test statistics (triangle counts, chunk queue, ...). */
@@ -58,12 +66,23 @@ export function createWorld(scene: THREE.Scene, terrain: TerrainProvider): World
   }
   const pool = new GenPool(hf.seed, hf, allowWorkers);
 
-  const lod = new TerrainLOD(pool, uniforms, SEA_LEVEL);
+  // custom world materials are announced to the shadow system (render/fx publishes scene.userData.registerShadowReceiver)
+  const registered = new Set<THREE.Material>();
+  const pendingMats: THREE.Material[] = [];
+  const register = (m: THREE.Material) => {
+    const fn = scene.userData.registerShadowReceiver as ((m: THREE.Material) => void) | undefined;
+    if (typeof fn === 'function') { fn(m); registered.add(m); }
+    else pendingMats.push(m);
+  };
+  const lod = new TerrainLOD(pool, uniforms, SEA_LEVEL, register);
   group.add(lod.group);
-  const airport = createAirport(uniforms);
+  const airport = createAirports(uniforms, register);
   group.add(airport.group);
-  const veg = new Vegetation(pool, uniforms);
+  const veg = new Vegetation(pool, uniforms, register);
   group.add(veg.group);
+  const cities = new Cities(pool, uniforms, register);
+  group.add(cities.group);
+  let manualWet: number | null = null;
 
   const fogCol = new THREE.Color();
   let t = 0;
@@ -84,8 +103,21 @@ export function createWorld(scene: THREE.Scene, terrain: TerrainProvider): World
   };
   return {
     group,
+    airports: AIRPORTS,
+    setNightLights(level) {
+      uniforms.lightsOverride = level === null || !Number.isFinite(level) ? null : Math.min(1, Math.max(0, level));
+    },
+    setWeather(w) {
+      manualWet = Math.min(1, Math.max(0, w));
+    },
     update(camera, dt, sunDir) {
       t += dt;
+      if (pendingMats.length) {
+        const fn = scene.userData.registerShadowReceiver as ((m: THREE.Material) => void) | undefined;
+        if (typeof fn === 'function') for (const m of pendingMats.splice(0)) { fn(m); registered.add(m); }
+      }
+      const sw = scene.userData.wetness as number | undefined;
+      uniforms.wet.value = manualWet !== null ? manualWet : typeof sw === 'number' ? Math.min(1, Math.max(0, sw)) : 0;
       uniforms.time.value = t;
       const fog = scene.fog;
       // render-space position of the world origin (non-zero when the integrator re-bases the world with a floating origin)
@@ -93,8 +125,10 @@ export function createWorld(scene: THREE.Scene, terrain: TerrainProvider): World
       uniforms.offset.value.setFromMatrixPosition(group.matrixWorld);
       if (lightScan++ % 90 === 0) findLights();
       if (!updateFromSceneLights(uniforms, sunLight, hemiLight)) updateWorldLighting(uniforms, sunDir, fog ? fogCol.copy(fog.color) : null);
+      updateLights(uniforms);
       lod.update(camera, group.matrixWorld);
       veg.update(camera, dt, group.matrixWorld);
+      cities.update(camera, dt, group.matrixWorld);
       airport.update(camera, dt);
     },
     setWind(x, z) {
@@ -121,11 +155,19 @@ export function createWorld(scene: THREE.Scene, terrain: TerrainProvider): World
         vegPending: veg.stats.pendingCells,
         treesNear: veg.stats.treesNear,
         billboards: veg.stats.billboards,
+        buildings: cities.stats.buildings,
+        cityCells: cities.stats.cells,
+        cityPending: cities.stats.pendingCells,
+        airportLights: airport.stats().lights,
+        airportInstances: airport.stats().instances,
+        wet: uniforms.wet.value,
+        lightsLevel: uniforms.lights.value,
       };
     },
     dispose() {
       lod.dispose();
       veg.dispose();
+      cities.dispose();
       airport.dispose();
       pool.dispose();
       scene.remove(group);

@@ -100,6 +100,47 @@ export class Mesher {
     }
   }
 
+  /** Box rotated by yaw (rad, about +Y, counter clockwise seen from above) around its base centre. */
+  obox(cx: number, y0: number, cz: number, sx: number, sy: number, sz: number, yaw: number, color: V3, matSide = 0, matTop = 3, topColor?: V3) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const rot = (lx: number, lz: number): [number, number] => [cx + lx * c + lz * s, cz - lx * s + lz * c];
+    const hx = sx / 2, hz = sz / 2, y1 = y0 + sy;
+    const [ax, az] = rot(-hx, hz), [bx, bz] = rot(hx, hz), [dx, dz] = rot(hx, -hz), [ex, ez] = rot(-hx, -hz);
+    this.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], color, matSide);
+    this.quad([dx, y0, dz], [ex, y0, ez], [ex, y1, ez], [dx, y1, dz], color, matSide);
+    this.quad([bx, y0, bz], [dx, y0, dz], [dx, y1, dz], [bx, y1, bz], color, matSide);
+    this.quad([ex, y0, ez], [ax, y0, az], [ax, y1, az], [ex, y1, ez], color, matSide);
+    this.quad([ax, y1, az], [bx, y1, bz], [dx, y1, dz], [ex, y1, ez], topColor ?? color, matTop, [[0, 0], [sx, 0], [sx, sz], [0, sz]]);
+  }
+
+  /** Frustum / cone (vertical), smooth shaded. r1 = 0 gives a cone. */
+  frustum(cx: number, y0: number, cz: number, r0: number, r1: number, h: number, seg: number, color: V3, mat = 0) {
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      const slope = (r0 - r1) / h;
+      const nl = Math.hypot(1, slope);
+      const nrm = (a: number) => [Math.cos(a) / nl, slope / nl, Math.sin(a) / nl];
+      const pts: V3[] = [
+        [cx + Math.cos(a0) * r0, y0, cz + Math.sin(a0) * r0], [cx + Math.cos(a1) * r0, y0, cz + Math.sin(a1) * r0],
+        [cx + Math.cos(a1) * r1, y0 + h, cz + Math.sin(a1) * r1], [cx + Math.cos(a0) * r1, y0 + h, cz + Math.sin(a0) * r1],
+      ];
+      const nn = [nrm(a0), nrm(a1), nrm(a1), nrm(a0)];
+      const arc = r0 * (a1 - a0);
+      const us = [i * arc, (i + 1) * arc, (i + 1) * arc, i * arc];
+      const vs = [0, 0, h, h];
+      const base = this.pos.length / 3;
+      for (let k = 0; k < 4; k++) {
+        this.pos.push(pts[k][0], pts[k][1], pts[k][2]);
+        this.nor.push(nn[k][0], nn[k][1], nn[k][2]);
+        this.col.push(color[0], color[1], color[2]);
+        this.uv.push(us[k], vs[k]);
+        this.tan.push(-nn[k][2], 0, nn[k][0]);
+        this.mat.push(mat);
+      }
+      this.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    }
+  }
+
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));

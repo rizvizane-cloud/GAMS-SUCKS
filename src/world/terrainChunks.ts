@@ -85,9 +85,10 @@ export class TerrainLOD {
   /** main-thread fallback budget in ms per frame */
   fallbackBudgetMs = 5;
 
-  constructor(private pool: GenPool, u: WorldUniforms, waterLevel: number) {
+  constructor(private pool: GenPool, u: WorldUniforms, waterLevel: number, register?: (m: THREE.Material) => void) {
     this.material = createTerrainMaterial(u);
     this.waterMaterial = createWaterMaterial(u, waterLevel);
+    register?.(this.material);
     this.group.name = 'terrain';
   }
 
@@ -276,12 +277,18 @@ export class TerrainLOD {
     g.setAttribute('aMat', new THREE.BufferAttribute(d.mat, 4));
     g.setAttribute('aEnv', new THREE.BufferAttribute(d.env, 4));
     g.setAttribute('aMisc', new THREE.BufferAttribute(d.misc, 2));
+    g.setAttribute('aExt', new THREE.BufferAttribute(d.ext, 4, true));
+    g.setAttribute('aFlow', new THREE.BufferAttribute(d.flow, 4, true));
+    const horBuf = new THREE.InterleavedBuffer(d.hor, 8);
+    g.setAttribute('aHor', new THREE.InterleavedBufferAttribute(horBuf, 4, 0, true));
+    g.setAttribute('aHor2', new THREE.InterleavedBufferAttribute(horBuf, 4, 4, true));
     g.setIndex(new THREE.BufferAttribute(this.indices, 1));
     // free the CPU copies once uploaded (chunks are regenerated on demand, never read back)
-    for (const name of ['position', 'normal', 'aMat', 'aEnv', 'aMisc']) {
+    for (const name of ['position', 'normal', 'aMat', 'aEnv', 'aMisc', 'aExt', 'aFlow']) {
       const a = g.getAttribute(name) as THREE.BufferAttribute;
       a.onUpload(() => { (a as unknown as { array: unknown }).array = null; });
     }
+    horBuf.onUpload(() => { (horBuf as unknown as { array: unknown }).array = null; });
     const half = node.size / 2;
     const hasWater = d.minY < 3.5;
     const skirt = node.size / CHUNK_N * 1.1 + 1;

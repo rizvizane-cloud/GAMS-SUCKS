@@ -6,9 +6,29 @@
  */
 import { MathUtils, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3, Euler } from 'three';
 import type { AircraftState } from '../contract';
+import type { ViewAnchor } from './airliners/types';
 
-export type CameraMode = 'cockpit' | 'chase' | 'orbit' | 'tower';
+/** 'view' = one of the aircraft's ViewAnchors (airliner interior / exterior cameras), selected with `setView(id)`. */
+export type CameraMode = 'cockpit' | 'chase' | 'orbit' | 'tower' | 'view';
+/** Legacy cycle for aircraft without view anchors (the Sparrow). */
 export const CAMERA_MODES: CameraMode[] = ['cockpit', 'chase', 'orbit', 'tower'];
+const D2R = Math.PI / 180;
+
+/** Preferred cycle order of interior views; unknown interior ids follow in the order given. */
+export const INTERIOR_VIEW_ORDER = ['captain', 'first-officer', 'jumpseat', 'cabin-aisle', 'cabin-left-window', 'cabin-right-window'];
+/** Logical cycle order for an aircraft with view anchors: interior views, then exterior views, then the free cameras. */
+export function viewCycleOrder(views: ViewAnchor[]): string[] {
+  const rank = (id: string) => { const i = INTERIOR_VIEW_ORDER.indexOf(id); return i < 0 ? 999 : i; };
+  const interior = views.filter((v) => v.kind === 'interior').map((v, i) => ({ id: v.id, i })).sort((a, b) => rank(a.id) - rank(b.id) || a.i - b.i).map((x) => x.id);
+  const exterior = views.filter((v) => v.kind === 'exterior').map((v) => v.id);
+  return [...interior, ...exterior, 'chase', 'orbit', 'tower'];
+}
+/** Head-look limits (radians) for a view anchor: yaw +-limit, pitch -min(35 deg, limit) .. +limit. */
+export function viewLookLimits(v: ViewAnchor | null): { yaw: number; pitchMin: number; pitchMax: number } {
+  if (!v || !v.allowLook) return { yaw: 0, pitchMin: 0, pitchMax: 0 };
+  const yaw = (v.lookLimitDeg?.yaw ?? 120) * D2R, up = (v.lookLimitDeg?.pitch ?? 50) * D2R;
+  return { yaw, pitchMax: up, pitchMin: -Math.min(35 * D2R, up) };
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Pure helpers (unit-tested)
@@ -120,11 +140,28 @@ export interface CameraRig {
   headMotion: number;
   /** FOV (degrees, vertical) per mode (user preference). */
   fov: Record<CameraMode, number>;
+  // ---- aircraft view anchors (airliners): interior + exterior cameras supplied by the aircraft model ----
+  /** Install the aircraft's view anchors (replaces the previous set). With anchors present the camera cycle becomes views + chase/orbit/tower. */
+  setAircraftViews(views: ViewAnchor[]): void;
+  readonly views: ViewAnchor[];
+  /** Select a view anchor by id (blended), or a free mode by name ('chase' | 'orbit' | 'tower'). Returns false if unknown. */
+  setView(id: string): boolean;
+  /** Advance to the next entry of the cycle (views, then chase/orbit/tower) and return its id. */
+  cycleView(): string;
+  /** The active view anchor, or null in the legacy cockpit / chase / orbit / tower modes. */
+  readonly currentView: ViewAnchor | null;
+  /** Id of the active entry: a view id, or the mode name. */
+  readonly currentId: string;
+  /** True when the camera is inside the aircraft: an 'interior' view or the legacy cockpit mode. Drives `setInteriorView`. */
+  readonly insideAircraft: boolean;
+  /** Ids in cycle order. */
+  readonly cycleIds: string[];
 }
 
 const TMP = {
   p: new Vector3(), q: new Quaternion(), s: new Vector3(), v: new Vector3(), v2: new Vector3(), e: new Euler(0, 0, 0, 'YXZ'),
   qa: new Quaternion(), qb: new Quaternion(), f: new Vector3(), a: new Vector3(), fb: new Vector3(), off: new Vector3(),
+  hv: new Vector3(), ap: new Vector3(), aq: new Quaternion(),
 };
 
 export function createCameraRig(): CameraRig {
@@ -136,13 +173,23 @@ export function createCameraRig(): CameraRig {
   const TRANS_TIME = 0.9;
   const fromPos = new Vector3(), fromQuat = new Quaternion();
   let fromFov = 65;
+  // Transitions blend in AIRCRAFT-relative space (the aircraft moves tens of m/s; a world-fixed start pose would be left behind),
+  // except when leaving the world-fixed tower camera.
+  let fromRel = false;
+  const acMatrix = new Matrix4(), acInv = new Matrix4(), acQuat = new Quaternion(), acQuatInv = new Quaternion();
+  let haveAc = false;
+  const fromWorldPos = new Vector3(), fromWorldQuat = new Quaternion();
+  // aircraft view anchors
+  let views: ViewAnchor[] = [];
+  let cycleIds: string[] = [...CAMERA_MODES];
+  let viewId: string | null = null;
 
   // pose target of the active mode (computed each frame)
   const rawPos = new Vector3(), rawQuat = new Quaternion();
   let rawFov = 65;
 
   const focus = new Vector3();
-  const fov: Record<CameraMode, number> = { cockpit: 66, chase: 58, orbit: 52, tower: 30 };
+  const fov: Record<CameraMode, number> = { cockpit: 66, chase: 58, orbit: 52, tower: 30, view: 70 };
   let lookYaw = 0, lookPitch = 0, lookInX = 0, lookInY = 0;
   let orbitYaw = 2.5, orbitPitch = 0.22;
   let chaseDist = 17, orbitDist = 16, towerZoom = 1, cockpitZoom = 1;
@@ -160,6 +207,50 @@ export function createCameraRig(): CameraRig {
   let time = 0;
   const bodyQ = new Quaternion();
 
+  /** Head dynamics in the aircraft frame (specific-force lag + vibration + turbulence jitter), sub-stepped spring (stability fix). */
+  function stepHead(q: Quaternion, s: AircraftState, dt: number) {
+    bodyQ.copy(q);
+    specificForceBody(aFilt, bodyQ, TMP.fb);
+    headOffsetFromForce(TMP.fb, TMP.off).multiplyScalar(rig.headMotion);
+    // engine vibration + turbulence jitter
+    const hf = TMP.a.distanceTo(aFilt);
+    const jit = rig.headMotion * Math.min(0.006, hf * 0.0006);
+    const vib = rig.headMotion * (s.engineRunning ? 0.0007 * (0.4 + Math.min(1, s.engineRPM / 2400)) : 0) * (s.onGround ? 1.6 : 1);
+    TMP.off.x += Math.sin(time * 71.3) * vib + Math.sin(time * 9.7 + 1.3) * jit;
+    TMP.off.y += Math.sin(time * 83.1 + 2.0) * vib + Math.sin(time * 12.9) * jit;
+    TMP.off.z += Math.sin(time * 61.7 + 0.4) * vib * 0.5;
+    // critically damped lag (omega ~ 14 rad/s)
+    // Explicit integration of this stiff spring is only stable for small steps (2*z*w*dt < 2), so sub-step it:
+    // a long frame (tab switch, slow GPU) must never make the camera diverge.
+    const w = 14, z = 0.75;
+    const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      for (const ax of ['x', 'y', 'z'] as const) {
+        const acc = w * w * (TMP.off[ax] - head[ax]) - 2 * z * w * headVel[ax];
+        headVel[ax] += acc * h; head[ax] += headVel[ax] * h;
+      }
+    }
+    // Self-heal if anything ever produced a non-finite or absurd offset.
+    if (!(Math.abs(head.x) < 1 && Math.abs(head.y) < 1 && Math.abs(head.z) < 1)) { head.set(0, 0, 0); headVel.set(0, 0, 0); }
+    TMP.v.copy(head).applyQuaternion(q);
+  }
+
+  /** Remember the current camera pose so the next mode/view can blend from it (aircraft-relative unless coming from the tower). */
+  function beginTransition() {
+    fromFov = camera.fov;
+    fromRel = haveAc && mode !== 'tower';
+    if (fromRel) {
+      fromPos.copy(camera.position).applyMatrix4(acInv);
+      fromQuat.copy(acQuatInv).multiply(camera.quaternion);
+    } else { fromPos.copy(camera.position); fromQuat.copy(camera.quaternion); }
+    transition = 0;
+  }
+  function applyLook(dYaw: number, dPitch: number) {
+    const lim = viewLookLimits(rig.currentView);
+    lookYaw = MathUtils.clamp(lookYaw + dYaw, -lim.yaw, lim.yaw);
+    lookPitch = MathUtils.clamp(lookPitch + dPitch, lim.pitchMin, lim.pitchMax);
+  }
+
   const rig: CameraRig = {
     camera,
     get mode() { return mode; },
@@ -171,16 +262,53 @@ export function createCameraRig(): CameraRig {
     fov,
 
     setMode(m) {
-      if (m === mode) return;
-      fromPos.copy(camera.position); fromQuat.copy(camera.quaternion); fromFov = camera.fov;
-      transition = 0;
-      mode = m;
+      if (m === 'cockpit' && views.length) { // legacy 'cockpit' = the first interior view (captain) on airliners
+        const first = cycleIds.find((id) => views.some((v) => v.id === id && v.kind === 'interior'));
+        if (first) { rig.setView(first); return; }
+      }
+      if (m === 'view') { if (!viewId && views.length) { rig.setView(cycleIds[0]); } return; }
+      if (m === mode && (m !== 'cockpit' || viewId === null)) return;
+      beginTransition();
+      mode = m; viewId = null;
       initialised = false; // snap smoothers to the new mode's start pose, the cross-fade hides the cut
-      if (m === 'cockpit') { /* keep look offsets */ }
     },
-    cycle() { const i = CAMERA_MODES.indexOf(mode); rig.setMode(CAMERA_MODES[(i + 1) % CAMERA_MODES.length]); return mode; },
+    cycle() { rig.cycleView(); return mode; },
+    get views() { return views; },
+    get currentView() { return mode === 'view' && viewId ? views.find((v) => v.id === viewId) ?? null : null; },
+    get currentId() { return mode === 'view' && viewId ? viewId : mode; },
+    get insideAircraft() { return mode === 'cockpit' || (mode === 'view' && (rig.currentView?.kind === 'interior')); },
+    get cycleIds() { return cycleIds; },
+    setAircraftViews(list) {
+      views = list.slice();
+      cycleIds = views.length ? viewCycleOrder(views) : [...CAMERA_MODES];
+      if (views.length === 0) { if (mode === 'view') { mode = 'cockpit'; viewId = null; initialised = false; } return; }
+      if (mode === 'view' && viewId && !views.some((v) => v.id === viewId)) viewId = null;
+      if ((mode === 'view' && !viewId) || mode === 'cockpit') {
+        const first = cycleIds.find((id) => views.some((v) => v.id === id));
+        if (first) { mode = 'view'; viewId = first; lookYaw = 0; lookPitch = 0; initialised = false; transition = 1; }
+      }
+    },
+    setView(id) {
+      const v = views.find((x) => x.id === id);
+      if (!v) {
+        if (id === 'chase' || id === 'orbit' || id === 'tower' || (id === 'cockpit' && !views.length)) { rig.setMode(id as CameraMode); return true; }
+        return false;
+      }
+      if (mode === 'view' && viewId === id) return true;
+      beginTransition();
+      mode = 'view'; viewId = id; lookYaw = 0; lookPitch = 0; initialised = false;
+      return true;
+    },
+    cycleView() {
+      const cur = mode === 'view' && viewId ? viewId : mode === 'cockpit' && views.length ? cycleIds[0] : mode;
+      const i = cycleIds.indexOf(cur);
+      const next = cycleIds[(i + 1) % cycleIds.length];
+      if (views.some((v) => v.id === next)) rig.setView(next); else rig.setMode(next as CameraMode);
+      return next;
+    },
     look(dx, dy) {
       if (mode === 'cockpit') [lookYaw, lookPitch] = clampLook(lookYaw - dx * rig.lookSensitivity, lookPitch - dy * rig.lookSensitivity);
+      else if (mode === 'view') applyLook(-dx * rig.lookSensitivity, -dy * rig.lookSensitivity);
       else if (mode === 'orbit') { orbitYaw -= dx * rig.lookSensitivity; orbitPitch = MathUtils.clamp(orbitPitch + dy * rig.lookSensitivity, -0.2, 1.45); }
       else if (mode === 'chase') { orbitYaw = 0; }
     },
@@ -195,7 +323,7 @@ export function createCameraRig(): CameraRig {
     },
     setTowerPosition(p) { towerPos = p.clone(); towerAuto = false; },
     translate(v) {
-      camera.position.add(v); camSmooth.value.add(v); lookSmooth.value.add(v); fromPos.add(v);
+      camera.position.add(v); camSmooth.value.add(v); lookSmooth.value.add(v); if (!fromRel) fromPos.add(v);
       if (towerPos) towerPos.add(v);
       prevVel.set(0, 0, 0);
     },
@@ -206,12 +334,14 @@ export function createCameraRig(): CameraRig {
       aircraft.updateWorldMatrix(true, false);
       aircraft.matrixWorld.decompose(TMP.p, TMP.q, TMP.s);
       const pos = TMP.p, q = TMP.q;
+      acMatrix.copy(aircraft.matrixWorld); acInv.copy(acMatrix).invert(); acQuat.copy(q); acQuatInv.copy(q).invert(); haveAc = true;
       focus.copy(pos);
       if (groundRefY === -Infinity || (s.onGround && pos.y < groundRefY + 5)) groundRefY = Math.min(groundRefY === -Infinity ? pos.y : groundRefY, pos.y);
 
       // keyboard look
       if (lookInX !== 0 || lookInY !== 0) {
         if (mode === 'cockpit') [lookYaw, lookPitch] = clampLook(lookYaw - lookInX * 1.8 * dt, lookPitch + lookInY * 1.4 * dt);
+        else if (mode === 'view') applyLook(-lookInX * 1.8 * dt, lookInY * 1.4 * dt);
         else if (mode === 'orbit') { orbitYaw -= lookInX * 1.4 * dt; orbitPitch = MathUtils.clamp(orbitPitch + lookInY * 1.0 * dt, -0.2, 1.45); }
       }
 
@@ -229,30 +359,7 @@ export function createCameraRig(): CameraRig {
           const anchor = aircraft.getObjectByName('cockpitAnchor');
           if (anchor) { anchor.updateWorldMatrix(true, false); TMP.v2.setFromMatrixPosition(anchor.matrixWorld); }
           else TMP.v2.set(-0.34, 0.53, -0.02).applyMatrix4(aircraft.matrixWorld);
-          // head dynamics in the aircraft frame
-          bodyQ.copy(q);
-          specificForceBody(aFilt, bodyQ, TMP.fb);
-          headOffsetFromForce(TMP.fb, TMP.off).multiplyScalar(rig.headMotion);
-          // engine vibration + turbulence jitter
-          const hf = TMP.a.distanceTo(aFilt);
-          const jit = rig.headMotion * Math.min(0.006, hf * 0.0006);
-          const vib = rig.headMotion * (s.engineRunning ? 0.0007 * (0.4 + Math.min(1, s.engineRPM / 2400)) : 0) * (s.onGround ? 1.6 : 1);
-          TMP.off.x += Math.sin(time * 71.3) * vib + Math.sin(time * 9.7 + 1.3) * jit;
-          TMP.off.y += Math.sin(time * 83.1 + 2.0) * vib + Math.sin(time * 12.9) * jit;
-          TMP.off.z += Math.sin(time * 61.7 + 0.4) * vib * 0.5;
-          // critically damped lag (omega ~ 14 rad/s)
-          // Explicit integration of this stiff spring is only stable for small steps (2*z*w*dt < 2), so sub-step it:
-          // a long frame (tab switch, slow GPU) must never make the camera diverge.
-          const w = 14, z = 0.75;
-          const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
-          for (let i = 0; i < n; i++) {
-            for (const ax of ['x', 'y', 'z'] as const) {
-              const acc = w * w * (TMP.off[ax] - head[ax]) - 2 * z * w * headVel[ax];
-              headVel[ax] += acc * h; head[ax] += headVel[ax] * h;
-            }
-          }
-          // Self-heal if anything ever produced a non-finite or absurd offset.
-          if (!(Math.abs(head.x) < 1 && Math.abs(head.y) < 1 && Math.abs(head.z) < 1)) { head.set(0, 0, 0); headVel.set(0, 0, 0); }
+          stepHead(q, s, dt);
           TMP.v.copy(head).applyQuaternion(q);
           rawPos.copy(TMP.v2).add(TMP.v);
           // orientation: aircraft * look
@@ -262,6 +369,28 @@ export function createCameraRig(): CameraRig {
           rawQuat.copy(q).multiply(TMP.qa);
           rawFov = fov.cockpit * cockpitZoom;
           rig.shadowRadius = 40;
+          break;
+        }
+        case 'view': {
+          const v = rig.currentView;
+          if (!v) { rawPos.copy(camera.position); rawQuat.copy(camera.quaternion); rawFov = camera.fov; break; }
+          v.object.updateWorldMatrix(true, false);
+          v.object.matrixWorld.decompose(TMP.ap, TMP.aq, TMP.s);
+          if (v.kind === 'interior') {
+            stepHead(q, s, dt);   // the head rides on the seat: acceleration lag + engine vibration in the aircraft frame
+            rawPos.copy(TMP.ap).add(TMP.v);
+            rig.shadowRadius = 40;
+          } else {
+            rawPos.copy(TMP.ap);
+            rig.shadowRadius = 60;
+          }
+          if (v.allowLook) {
+            const lim = viewLookLimits(v);
+            lookYaw = MathUtils.clamp(lookYaw, -lim.yaw, lim.yaw); lookPitch = MathUtils.clamp(lookPitch, lim.pitchMin, lim.pitchMax);
+          } else { lookYaw = 0; lookPitch = 0; }
+          TMP.e.set(lookPitch, lookYaw, 0);
+          rawQuat.copy(TMP.aq).multiply(TMP.qa.setFromEuler(TMP.e));
+          rawFov = v.fov * cockpitZoom;
           break;
         }
         case 'chase': {
@@ -312,12 +441,19 @@ export function createCameraRig(): CameraRig {
         }
       }
 
+      // inside a (long) airliner the shadow map follows the camera, not the CG
+      if (mode === 'view' && rig.currentView?.kind === 'interior') focus.copy(rawPos);
+
       // ---- transition blend
       if (transition < 1) {
         transition = Math.min(1, transition + dt / TRANS_TIME);
         const e = transition * transition * (3 - 2 * transition);
-        camera.position.lerpVectors(fromPos, rawPos, e);
-        camera.quaternion.slerpQuaternions(fromQuat, rawQuat, e);
+        if (fromRel) { // start pose is stored in the aircraft frame: carry it along with the aircraft
+          fromWorldPos.copy(fromPos).applyMatrix4(acMatrix);
+          fromWorldQuat.copy(acQuat).multiply(fromQuat);
+        } else { fromWorldPos.copy(fromPos); fromWorldQuat.copy(fromQuat); }
+        camera.position.lerpVectors(fromWorldPos, rawPos, e);
+        camera.quaternion.slerpQuaternions(fromWorldQuat, rawQuat, e);
         camera.fov = MathUtils.lerp(fromFov, rawFov, e);
       } else {
         camera.position.copy(rawPos);
@@ -326,7 +462,7 @@ export function createCameraRig(): CameraRig {
         camera.fov += (rawFov - camera.fov) * (1 - Math.exp(-dt * 8));
         if (Math.abs(rawFov - camera.fov) < 1e-3) camera.fov = rawFov;
       }
-      camera.near = mode === 'cockpit' ? 0.08 : mode === 'tower' ? 1.0 : 0.3;
+      camera.near = mode === 'cockpit' ? 0.08 : mode === 'view' ? (rig.currentView?.kind === 'interior' ? 0.05 : 0.3) : mode === 'tower' ? 1.0 : 0.3;
       camera.far = 400000;
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld(true);

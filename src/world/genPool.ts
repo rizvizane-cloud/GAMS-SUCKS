@@ -5,6 +5,7 @@
 import type { Heightfield } from './heightfield';
 import { generateChunk, ChunkData } from './terrainGen';
 import { generateVegCell } from './vegGen';
+import { generateCityCell } from './cityGen';
 import type { WorkerRequest } from './terrainWorker';
 
 type Req = Exclude<WorkerRequest, { type: 'init' }>;
@@ -96,6 +97,7 @@ export class GenPool {
 
   private exec(r: Req): unknown {
     if (r.type === 'terrain') return generateChunk(this.fallback, { size: r.size, x0: r.x0, z0: r.z0 }) as ChunkData;
+    if (r.type === 'city') return generateCityCell(this.fallback, r.cellType, r.ci, r.cj);
     return generateVegCell(this.fallback, r.cellType, r.ci, r.cj);
   }
 

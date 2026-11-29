@@ -1,127 +1,40 @@
 /**
- * Airport props: hangars, tower, terminal, fuel tanks (merged into ONE mesh), emissive runway/taxiway/PAPI
- * lights (one Points draw + one instanced fixture draw) and an animated cloth windsock.
+ * Airports: for every entry of AIRPORT_SPECS a group (positioned/rotated into world) holding
+ *  - one merged mesh of buildings + ground equipment (propMaterial)
+ *  - instanced parked airliners (3 low-poly silhouettes) and car-park cars
+ *  - ONE Points draw with all runway / taxiway / approach / PAPI / apron lights (flashing ALS "rabbit", day/night intensity)
+ *  - animated cloth windsocks
  * The pavement and markings themselves are drawn in the terrain shader (flush with the ground).
  */
 import * as THREE from 'three';
 import { Mesher, V3 } from './mesher';
 import { createPropMaterial } from './propMaterial';
-import { RUNWAY, RUNWAY_HALF_LEN, RUNWAY_HALF_W } from './airportLayout';
+import { AIRPORT_SPECS, localPavementSDF, type AirportSpec } from './airportLayout';
+import { buildHubProps, buildRegionalProps, LIVERY_COLORS, CAR_PALETTE, type PropsResult } from './airportProps';
+import { buildJet, JET_KINDS } from './jets';
 import type { WorldUniforms } from './uniforms';
-
-const E = RUNWAY.elevationM;
 
 export interface Airport {
   group: THREE.Group;
   update(camera: THREE.PerspectiveCamera, dt: number): void;
-  /** wind the air moves TOWARDS (m/s, world frame); drives the windsock */
+  /** wind the air moves TOWARDS (m/s, world frame); drives the windsocks */
   setWind(x: number, z: number): void;
+  setLightsVisible(v: boolean): void;
+  stats(): { lights: number; instances: number };
   dispose(): void;
 }
 
-// ---------------------------------------------------------------------------------------------
-function gableHangar(m: Mesher, cx: number, cz: number, lenX: number, widZ: number, wallH: number, ridgeH: number, wall: V3, roof: V3, doorWest: boolean) {
-  const x0 = cx - lenX / 2, x1 = cx + lenX / 2, z0 = cz - widZ / 2, z1 = cz + widZ / 2;
-  const y0 = E;
-  const yw = y0 + wallH, yr = y0 + wallH + ridgeH;
-  const zm = cz;
-  const ov = 0.5;
-  // concrete plinth
-  m.box(cx, y0, cz, lenX + 0.6, 0.35, widZ + 0.6, [0.45, 0.45, 0.43], 4, 4);
-  // long walls (+z, -z): corrugated
-  m.quad([x0, y0 + 0.3, z1], [x1, y0 + 0.3, z1], [x1, yw, z1], [x0, yw, z1], wall, 1);
-  m.quad([x1, y0 + 0.3, z0], [x0, y0 + 0.3, z0], [x0, yw, z0], [x1, yw, z0], wall, 1);
-  // gable ends (+x, -x): triangle on top of a wall quad
-  const mkEnd = (x: number, dir: number, door: boolean) => {
-    // dir = +1 outward +x ; -1 outward -x
-    const a: V3 = dir > 0 ? [x, y0 + 0.3, z1] : [x, y0 + 0.3, z0];
-    const b: V3 = dir > 0 ? [x, y0 + 0.3, z0] : [x, y0 + 0.3, z1];
-    const c: V3 = dir > 0 ? [x, yw, z0] : [x, yw, z1];
-    const d: V3 = dir > 0 ? [x, yw, z1] : [x, yw, z0];
-    m.quad(a, b, c, d, wall, door ? 1 : 1);
-    m.tri(d, c, [x, yr, zm], wall, 1, [[0, 0], [widZ, 0], [widZ / 2, ridgeH]]);
-    if (door) {
-      // big sliding door: opening is 80% of width, height wallH - 0.4 + part of the gable
-      const dw = widZ * 0.82, dh = wallH + ridgeH * 0.35;
-      const za = zm + dw / 2, zb = zm - dw / 2;
-      const ox = x + dir * 0.06;
-      const dark: V3 = [0.32, 0.34, 0.36];
-      const zs = dir > 0 ? za : zb, ze = dir > 0 ? zb : za;
-      m.quad([ox, y0 + 0.3, zs], [ox, y0 + 0.3, ze], [ox, y0 + dh, ze], [ox, y0 + dh, zs], dark, 5, [[0, 0], [dw, 0], [dw, dh], [0, dh]]);
-    }
-  };
-  mkEnd(x1, +1, !doorWest);
-  mkEnd(x0, -1, doorWest);
-  // roof (ridge along x), slightly overhanging
-  const zo0 = z0 - ov, zo1 = z1 + ov;
-  const slope = Math.hypot(widZ / 2 + ov, ridgeH);
-  m.quad([x0 - ov, yw - 0.15, zo1], [x1 + ov, yw - 0.15, zo1], [x1 + ov, yr, zm], [x0 - ov, yr, zm], roof, 1, [[0, 0], [lenX + 2 * ov, 0], [lenX + 2 * ov, slope], [0, slope]]);
-  m.quad([x1 + ov, yw - 0.15, zo0], [x0 - ov, yw - 0.15, zo0], [x0 - ov, yr, zm], [x1 + ov, yr, zm], roof, 1, [[0, 0], [lenX + 2 * ov, 0], [lenX + 2 * ov, slope], [0, slope]]);
-  // ridge cap
-  m.box(cx, yr - 0.05, cz, lenX + 2 * ov, 0.22, 0.5, [0.5, 0.5, 0.5], 1, 1);
-}
-
-function tower(m: Mesher, cx: number, cz: number) {
-  const y0 = E;
-  const conc: V3 = [0.62, 0.61, 0.58];
-  m.box(cx, y0, cz, 9, 6, 9, conc, 0, 3, [0.3, 0.3, 0.3]); // base building
-  m.box(cx, y0 + 6, cz, 4, 14, 4, [0.7, 0.7, 0.68], 0, 3);  // shaft
-  // cab: glass band
-  const cabY = y0 + 20;
-  const gl: V3 = [1, 1, 1];
-  const s = 4.0; // half size
-  m.box(cx, cabY - 0.15, cz, 9.2, 0.55, 9.2, [0.55, 0.55, 0.55], 0, 3);   // floor slab
-  // 4 glass walls slightly slanted outwards
-  const yb = cabY + 0.4, yt = cabY + 3.5, o = 0.9;
-  m.quad([cx - s, yb, cz + s], [cx + s, yb, cz + s], [cx + s + o, yt, cz + s + o], [cx - s - o, yt, cz + s + o], gl, 2);
-  m.quad([cx + s, yb, cz - s], [cx - s, yb, cz - s], [cx - s - o, yt, cz - s - o], [cx + s + o, yt, cz - s - o], gl, 2);
-  m.quad([cx + s, yb, cz + s], [cx + s, yb, cz - s], [cx + s + o, yt, cz - s - o], [cx + s + o, yt, cz + s + o], gl, 2);
-  m.quad([cx - s, yb, cz - s], [cx - s, yb, cz + s], [cx - s - o, yt, cz + s + o], [cx - s - o, yt, cz - s - o], gl, 2);
-  // mullions (thin posts at corners)
-  for (const [px, pz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-    m.box(cx + px * (s + o / 2), yb, cz + pz * (s + o / 2), 0.25, yt - yb, 0.25, [0.2, 0.2, 0.22], 4, 4);
-  }
-  // roof slab + mast
-  m.box(cx, yt, cz, 10.6, 0.5, 10.6, [0.55, 0.55, 0.55], 0, 3, [0.28, 0.28, 0.3]);
-  m.box(cx, yt + 0.5, cz, 3, 1.2, 3, [0.5, 0.5, 0.5], 0, 3);
-  m.cylinder(cx, yt + 1.7, cz, 0.12, 6, 6, [0.8, 0.8, 0.8], 7, 7);
-  m.box(cx + 2.4, yt + 0.5, cz - 2.4, 0.2, 2.5, 0.2, [0.7, 0.7, 0.7], 7, 7);
-  // red/white band on shaft
-  m.box(cx, y0 + 10, cz, 4.15, 1.2, 4.15, [0.65, 0.12, 0.1], 0, 3);
-  m.box(cx, y0 + 14, cz, 4.15, 1.2, 4.15, [0.65, 0.12, 0.1], 0, 3);
-}
-
-function terminal(m: Mesher, cx: number, cz: number) {
-  const y0 = E;
-  m.box(cx, y0, cz, 42, 5.2, 15, [0.78, 0.76, 0.7], 6, 3, [0.25, 0.25, 0.27]);
-  m.box(cx, y0 + 5.2, cz, 44.5, 0.45, 17, [0.4, 0.4, 0.42], 0, 3); // roof overhang
-  m.box(cx - 10, y0, cz + 9.5, 14, 3.6, 4, [0.55, 0.12, 0.1], 0, 3, [0.25, 0.25, 0.27]); // entrance canopy base
-  m.box(cx + 17, y0 + 5.65, cz, 6, 1.4, 6, [0.6, 0.6, 0.6], 0, 3); // rooftop plant
-}
-
-function fuelTanks(m: Mesher, cx: number, cz: number) {
-  for (let i = 0; i < 2; i++) {
-    m.cylinder(cx + i * 10, E, cz, 3.6, 4.8, 18, i === 0 ? [0.82, 0.82, 0.8] : [0.75, 0.78, 0.82], 7, 7);
-    m.box(cx + i * 10, E, cz, 8.4, 0.35, 8.4, [0.4, 0.4, 0.4], 4, 4);
-  }
-  m.box(cx + 5, E, cz + 7, 3, 2, 2, [0.7, 0.14, 0.1], 0, 3);
-}
-
-function floodlightPole(m: Mesher, x: number, z: number) {
-  m.cylinder(x, E, z, 0.18, 14, 8, [0.55, 0.55, 0.55], 7, 7);
-  m.box(x, E + 14, z, 2.2, 0.4, 0.6, [0.3, 0.3, 0.3], 4, 4);
-  m.box(x, E + 13.7, z - 0.35, 2.0, 0.35, 0.1, [1.0, 0.95, 0.8], 8, 8);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Lights (additive points; dayness-dependent intensity)
+// ---------------------------------------------------------------------------------------------------------------
+// Lights (additive points; day/night intensity)
 const lightVert = /* glsl */ `
 attribute vec3 aColor;
 attribute vec3 aDir;
 attribute float aSize;
 attribute float aPapi;
+attribute float aFlash;
 uniform float uScale;
 uniform float uIntensity;
+uniform float uTime;
 varying vec3 vCol;
 varying float vI;
 #include <fog_pars_vertex>
@@ -134,7 +47,8 @@ void main(){
   float dist = length(toCam);
   vec3 tc = toCam / max(dist, 0.01);
   float facing = 1.0;
-  if (dot(aDir, aDir) > 0.5) facing = smoothstep(0.05, 0.5, dot(aDir, tc));
+  vec3 dW = mat3(modelMatrix) * aDir;
+  if (dot(dW, dW) > 0.5) facing = smoothstep(0.05, 0.5, dot(normalize(dW), tc));
   vec3 col = aColor;
   if (aPapi > 0.0) {
     float horiz = length(toCam.xz);
@@ -143,9 +57,13 @@ void main(){
   }
   vCol = col;
   vI = uIntensity * facing;
+  if (aFlash >= 0.0) {                      // sequenced flashers: a bright "rabbit" running towards the threshold
+    float ph = fract(uTime * 2.0 - aFlash * 0.45);
+    vI *= 0.1 + 2.4 * smoothstep(0.1, 0.0, ph);
+  }
   float px = aSize * 2.2 * uScale / max(dist, 1.0);
-  gl_PointSize = clamp(px, 3.5, 80.0);
-  vI *= clamp(px / 3.5, 0.0, 1.0);   // fade out when sub-pixel instead of shrinking forever
+  gl_PointSize = clamp(px, 3.5, 90.0);
+  vI *= clamp(px / 3.5, 0.0, 1.0);
   #include <fog_vertex>
   #include <logdepthbuf_vertex>
 }
@@ -176,64 +94,104 @@ void main(){
 }
 `;
 
-interface LightSpec { p: V3; c: V3; dir?: V3; size?: number; papi?: number }
+interface LightSpec { p: V3; c: V3; dir?: V3; size?: number; papi?: number; flash?: number }
 
-function buildLights(): LightSpec[] {
-  const L: LightSpec[] = [];
-  const white: V3 = [1.0, 0.92, 0.75], amber: V3 = [1.0, 0.6, 0.12], green: V3 = [0.1, 1.0, 0.25], red: V3 = [1.0, 0.08, 0.05], blue: V3 = [0.15, 0.3, 1.0];
-  const y = E + 0.35;
-  // runway edge lights every 60 m (yellow for the last 300 m of each end)
-  for (let z = -RUNWAY_HALF_LEN; z <= RUNWAY_HALF_LEN + 0.1; z += 60) {
-    const endDist = RUNWAY_HALF_LEN - Math.abs(z);
-    const col = endDist < 300 ? amber : white;
-    for (const sx of [-1, 1]) L.push({ p: [sx * (RUNWAY_HALF_W + 1.6), y, z], c: col, size: 0.55 });
+const WHITE: V3 = [1.0, 0.92, 0.75], AMBER: V3 = [1.0, 0.6, 0.12], GREEN: V3 = [0.1, 1.0, 0.25], RED: V3 = [1.0, 0.08, 0.05], BLUE: V3 = [0.15, 0.3, 1.0];
+
+function runwayLights(sp: AirportSpec, L: LightSpec[]) {
+  const half = sp.lengthM / 2, W = sp.widthM / 2;
+  const y = 0.35;
+  // edge lights every 60 m (amber for the last 600 m)
+  for (let z = -half; z <= half + 0.1; z += 60) {
+    const endDist = half - Math.abs(z);
+    for (const sx of [-1, 1]) L.push({ p: [sx * (W + 1.8), y, z], c: endDist < 600 ? AMBER : WHITE, size: 0.55 });
   }
-  // threshold (green, facing the approach) & runway end (red, facing the other way)
   for (const end of [-1, 1]) {
-    for (let x = -RUNWAY_HALF_W + 1.5; x <= RUNWAY_HALF_W - 1.4; x += 3) {
-      L.push({ p: [x, y, end * (RUNWAY_HALF_LEN + 0.8)], c: green, dir: [0, 0, end], size: 0.6 });
-      L.push({ p: [x, y, end * (RUNWAY_HALF_LEN - 0.4)], c: red, dir: [0, 0, -end], size: 0.5 });
+    // threshold (green, facing the approach) and runway end (red, facing along the runway)
+    for (let x = -W + 1.5; x <= W - 1.4; x += 3) {
+      L.push({ p: [x, y, end * (half + 0.8)], c: GREEN, dir: [0, 0, end], size: 0.6 });
+      L.push({ p: [x, y, end * (half - 0.4)], c: RED, dir: [0, 0, -end], size: 0.5 });
+    }
+    // wing bars
+    for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) L.push({ p: [sx * (W + 3 + k * 2.2), y, end * (half + 1.5)], c: GREEN, dir: [0, 0, end], size: 0.6 });
+  }
+  // centre line lights every 15 m: white, then alternating red/white (900..300 m), then red (last 300 m)
+  for (let z = -half + 15; z < half; z += 15) {
+    const endDist = half - Math.abs(z);
+    let c = WHITE;
+    if (endDist < 300) c = RED;
+    else if (endDist < 900) c = Math.round(z / 15) % 2 === 0 ? RED : WHITE;
+    L.push({ p: [0, 0.06, z], c, size: 0.38 });
+  }
+  // touchdown zone lights: barrettes of 3 each side every 30 m for 900 m from each threshold
+  for (const end of [-1, 1]) {
+    for (let d = 60; d <= 900; d += 30) {
+      for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) L.push({ p: [sx * (4.5 + k * 1.5), 0.06, end * (half - d)], c: WHITE, size: 0.32 });
     }
   }
-  // centreline lights every 15 m
-  for (let z = -RUNWAY_HALF_LEN + 15; z < RUNWAY_HALF_LEN; z += 15) {
-    const endDist = RUNWAY_HALF_LEN - Math.abs(z);
-    L.push({ p: [0, E + 0.06, z], c: endDist < 300 ? red : white, size: 0.35 });
-  }
-  // approach lights: centreline row + cross bars, 300 m from each threshold
+  // approach light system (~900 m): centre-line barrettes every 30 m, 300 m crossbar, side rows, sequenced flashers
   for (const end of [-1, 1]) {
-    for (let k = 1; k <= 10; k++) {
-      const z = end * (RUNWAY_HALF_LEN + k * 30);
-      L.push({ p: [0, E + 1.2, z], c: white, size: 0.8, dir: [0, 0, end] });
-      if (k === 5 || k === 10) for (const sx of [-4.5, -3, -1.5, 1.5, 3, 4.5]) L.push({ p: [sx, E + 1.2, z], c: white, size: 0.7, dir: [0, 0, end] });
+    for (let k = 1; k <= 30; k++) {
+      const z = end * (half + k * 30);
+      const dirv: V3 = [0, 0, end];
+      for (let i = -2; i <= 2; i++) L.push({ p: [i * 1.5, 1.2, z], c: WHITE, size: 0.8, dir: dirv });
+      if (k === 10 || k === 20) for (let i = -10; i <= 10; i++) { if (Math.abs(i) > 2) L.push({ p: [i * 1.5, 1.2, z], c: WHITE, size: 0.75, dir: dirv }); }
+      if (k <= 9) for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) L.push({ p: [sx * (9 + i * 1.5), 1.2, z], c: RED, size: 0.7, dir: dirv });
+      if (k >= 10) L.push({ p: [0, 2.6, z], c: [1.6, 1.6, 1.5], size: 1.5, dir: dirv, flash: (30 - k) / 20 });
     }
+    // PAPI (4 units, 15 m off the edge, 380 m past the threshold)
+    const angles = [2.5, 2.83, 3.17, 3.5];
+    angles.forEach((a, i) => L.push({ p: [-end * (W + 15 + i * 9), 0.9, end * (half - 380)], c: WHITE, size: 1.1, dir: [0, 0.3, end], papi: (a * Math.PI) / 180 }));
   }
-  // taxiway edge lights (blue)
-  for (let z = -700; z <= 700; z += 40) for (const sx of [-1, 1]) L.push({ p: [60 + sx * 10, y, z], c: blue, size: 0.5 });
-  for (const zc of [-690, -250, 250, 690]) for (let x = 20; x < 52; x += 16) for (const sz of [-1, 1]) L.push({ p: [x, y, zc + sz * 10], c: blue, size: 0.45 });
-  // apron edge lights
-  for (let x = 70; x <= 200; x += 25) { L.push({ p: [x, y, 211], c: blue, size: 0.5 }); L.push({ p: [x, y, 429], c: blue, size: 0.5 }); }
-  // apron floodlights (warm, bright)
-  for (const [x, z] of [[100, 230], [170, 230], [100, 410], [170, 410]]) L.push({ p: [x, E + 13.7, z], c: [1, 0.85, 0.55], size: 3.2 });
-  // tower beacon + hangar corner lights
-  L.push({ p: [178, E + 29.5, 196], c: [0.2, 1, 0.3], size: 1.2 });
-  // PAPI (left of runway at 300 m from the south threshold), 3 degrees
-  const papiAngles = [2.5, 2.83, 3.17, 3.5];
-  papiAngles.forEach((a, i) => L.push({ p: [-RUNWAY_HALF_W - 12 - i * 3, E + 0.8, RUNWAY_HALF_LEN - 300], c: white, size: 0.9, dir: [0, 0.3, 1], papi: (a * Math.PI) / 180 }));
-  papiAngles.forEach((a, i) => L.push({ p: [RUNWAY_HALF_W + 12 + i * 3, E + 0.8, -(RUNWAY_HALF_LEN - 300)], c: white, size: 0.9, dir: [0, 0.3, -1], papi: (a * Math.PI) / 180 }));
-  return L;
 }
 
-function createLights(): { points: THREE.Points; uniforms: { uScale: { value: number }; uIntensity: { value: number } } } {
-  const specs = buildLights();
-  const n = specs.length;
-  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), dir = new Float32Array(n * 3), size = new Float32Array(n), papi = new Float32Array(n);
-  specs.forEach((s, i) => {
+function taxiLights(sp: AirportSpec, L: LightSpec[]) {
+  const W = sp.widthM / 2, half = sp.lengthM / 2;
+  const nearRunway = (x: number, z: number) => Math.abs(x) < W + 6 && Math.abs(z) < half + 4;
+  const keep = (x: number, z: number) => Math.abs(localPavementSDF(sp, x, z)) < 2.2 && !nearRunway(x, z);
+  for (const b of sp.boxes) {
+    if (b.cls === 2) continue;
+    const c = Math.cos(b.ang), s = Math.sin(b.ang);
+    const at = (across: number, along: number): [number, number] => [b.cx + across * c + along * s, b.cz - across * s + along * c];
+    const step = b.cls === 1 ? 45 : 30;
+    if (b.cls === 0 && (b.hx === sp.widthM / 2 || b.hz > half - 1)) continue; // runway itself
+    for (let a = -b.hz; a <= b.hz + 0.1; a += step) {
+      for (const sx of [-1, 1]) {
+        const [x, z] = at(sx * (b.hx + 0.2), a);
+        if (keep(x, z)) L.push({ p: [x, 0.3, z], c: BLUE, size: 0.45 });
+      }
+    }
+    if (b.taxi) {
+      for (let a = -b.hz + 7; a <= b.hz - 6; a += 15) {
+        const [x, z] = at(0, a);
+        if (!nearRunway(x, z) && localPavementSDF(sp, x, z) < -1) L.push({ p: [x, 0.05, z], c: GREEN, size: 0.28 });
+      }
+    }
+    if (b.cls === 1) {
+      for (let a = -b.hx; a <= b.hx + 0.1; a += step) {
+        for (const sz of [-1, 1]) {
+          const [x, z] = at(a, sz * (b.hz + 0.2));
+          if (keep(x, z)) L.push({ p: [x, 0.3, z], c: BLUE, size: 0.45 });
+        }
+      }
+    }
+  }
+}
+
+function createLights(sp: AirportSpec, floods: [number, number, number][]) {
+  const L: LightSpec[] = [];
+  runwayLights(sp, L);
+  taxiLights(sp, L);
+  for (const f of floods) for (let i = -1; i <= 1; i++) L.push({ p: [f[0] + i * 1.35, f[1] - 0.4, f[2]], c: [1.0, 0.85, 0.55], size: 2.2 });
+  const n = L.length;
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), dir = new Float32Array(n * 3), size = new Float32Array(n), papi = new Float32Array(n), flash = new Float32Array(n);
+  L.forEach((s, i) => {
     pos.set(s.p, i * 3);
     col.set(s.c, i * 3);
     if (s.dir) dir.set(s.dir, i * 3);
     size[i] = s.size ?? 0.5;
     papi[i] = s.papi ?? 0;
+    flash[i] = s.flash ?? -1;
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -241,9 +199,10 @@ function createLights(): { points: THREE.Points; uniforms: { uScale: { value: nu
   g.setAttribute('aDir', new THREE.BufferAttribute(dir, 3));
   g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   g.setAttribute('aPapi', new THREE.BufferAttribute(papi, 1));
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(60, E, 0), 1200);
+  g.setAttribute('aFlash', new THREE.BufferAttribute(flash, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(150, 0, 0), sp.lengthM);
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
-  const own = { uScale: { value: 800 }, uIntensity: { value: 0.3 } };
+  const own = { uScale: { value: 800 }, uIntensity: { value: 0.3 }, uTime: { value: 0 } };
   Object.assign(uniforms, own);
   const mat = new THREE.ShaderMaterial({
     name: 'AirportLights', vertexShader: lightVert, fragmentShader: lightFrag, uniforms, fog: true,
@@ -252,17 +211,16 @@ function createLights(): { points: THREE.Points; uniforms: { uScale: { value: nu
   const points = new THREE.Points(g, mat);
   points.frustumCulled = false;
   points.renderOrder = 3;
-
-  return { points, uniforms: own };
+  return { points, uniforms: own, count: n };
 }
 
-// ---------------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------------------------
 // Windsock (cloth-ish; bending computed in the vertex shader)
 const sockVert = /* glsl */ `
 attribute float aS;
 attribute float aAng;
-uniform vec3 uBase;
-uniform vec2 uDir;      // horizontal unit direction the sock points (downwind)
+uniform vec3 uBase;     // local base position
+uniform vec2 uDir;      // WORLD horizontal unit direction the sock points (downwind)
 uniform float uWind;    // 0..1 extension (0 = hanging limp)
 uniform float uTime;
 varying float vS;
@@ -276,7 +234,6 @@ void main(){
   vec3 side = vec3(-uDir.y, 0.0, uDir.x);
   float droop = (1.0 - uWind) * 1.35;
   float L = 3.6;
-  // centre line: integrate a drooping curve in 6 steps
   vec3 c = vec3(0.0);
   float ds = s * L / 6.0;
   for (int i = 0; i < 6; i++){
@@ -286,11 +243,10 @@ void main(){
   }
   float flut = sin(uTime * (4.0 + uWind * 7.0) - s * 8.0) * 0.14 * s * (0.25 + uWind);
   float flut2 = sin(uTime * (3.1 + uWind * 5.0) - s * 6.0 + 1.3) * 0.09 * s * (0.25 + uWind);
-  vec3 up2 = normalize(cross(dirH, side)) ;
   float r = mix(0.42, 0.2, s) * (0.8 + 0.2 * uWind) * (1.0 + 0.06 * sin(uTime * 6.0 + s * 9.0));
   vec3 radial = cos(aAng) * side + sin(aAng) * vec3(0.0, 1.0, 0.0);
-  vec3 wp = uBase + c + side * flut + vec3(0.0, flut2, 0.0) + radial * r;
-  wp = (modelMatrix * vec4(wp, 1.0)).xyz;
+  vec3 baseW = (modelMatrix * vec4(uBase, 1.0)).xyz;
+  vec3 wp = baseW + c + side * flut + vec3(0.0, flut2, 0.0) + radial * r;
   vWorldPos = wp;
   vN = radial;
   vS = s;
@@ -314,7 +270,6 @@ void main(){
   vec3 N = normalize(vN);
   if (!gl_FrontFacing) N = -N;
   float ndl = max(dot(N, normalize(uSunDir)), 0.0);
-  // cloth is translucent: add some back-light
   float back = max(dot(-N, normalize(uSunDir)), 0.0) * 0.45;
   vec3 amb = mix(uGroundColor, uSkyColor, N.y * 0.5 + 0.5);
   vec3 col = base * (uSunColor * (ndl * 0.9 + back) + amb);
@@ -342,10 +297,10 @@ function createWindsock(u: WorldUniforms, x: number, z: number) {
   g.setAttribute('aS', new THREE.Float32BufferAttribute(aS, 1));
   g.setAttribute('aAng', new THREE.Float32BufferAttribute(aAng, 1));
   g.setIndex(idx);
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, E + 6, z), 8);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, 6, z), 8);
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
   const own = {
-    uBase: { value: new THREE.Vector3(x, E + 6.2, z) },
+    uBase: { value: new THREE.Vector3(x, 6.2, z) },
     uDir: { value: new THREE.Vector2(0, -1) },
     uWind: { value: 0.5 },
     uTime: u.time,
@@ -354,80 +309,144 @@ function createWindsock(u: WorldUniforms, x: number, z: number) {
   Object.assign(uniforms, own);
   const mat = new THREE.ShaderMaterial({ name: 'Windsock', vertexShader: sockVert, fragmentShader: sockFrag, uniforms, fog: true, side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(g, mat);
-  mesh.frustumCulled = true;
+  mesh.frustumCulled = false;
   return { mesh, uniforms: own, geom: g, mat };
 }
 
-// ---------------------------------------------------------------------------------------------
-export function createAirport(u: WorldUniforms): Airport {
-  const group = new THREE.Group();
-  group.name = 'airport';
+function buildCarGeometry(): THREE.BufferGeometry {
   const m = new Mesher();
-  // hangars on the east side of the apron, doors facing the apron (west)
-  gableHangar(m, 238, 262, 36, 42, 7.5, 2.6, [0.78, 0.8, 0.78], [0.55, 0.57, 0.6], true);
-  gableHangar(m, 238, 336, 36, 34, 7.0, 2.4, [0.68, 0.72, 0.78], [0.5, 0.52, 0.55], true);
-  gableHangar(m, 232, 398, 24, 24, 5.6, 2.0, [0.8, 0.77, 0.7], [0.42, 0.28, 0.24], true);
-  terminal(m, 135, 190);
-  tower(m, 178, 196);
-  fuelTanks(m, 255, 440);
-  for (const [x, z] of [[100, 230], [170, 230], [100, 410], [170, 410]]) floodlightPole(m, x, z);
-  // pole for the windsock
-  const sx = -38, sz = -180;
-  m.cylinder(sx, E, sz, 0.09, 6.2, 8, [0.85, 0.85, 0.85], 7, 7);
-  m.cylinder(sx, E, sz, 0.4, 0.35, 8, [0.5, 0.5, 0.5], 4, 4);
-  // PAPI housings
-  for (let i = 0; i < 4; i++) {
-    m.box(-RUNWAY_HALF_W - 12 - i * 3, E, RUNWAY_HALF_LEN - 300, 1.0, 0.7, 1.0, [0.5, 0.5, 0.5], 7, 7);
-    m.box(RUNWAY_HALF_W + 12 + i * 3, E, -(RUNWAY_HALF_LEN - 300), 1.0, 0.7, 1.0, [0.5, 0.5, 0.5], 7, 7);
-  }
-  // edge-light fixtures (little housings) for runway + taxiway
-  for (let z = -RUNWAY_HALF_LEN; z <= RUNWAY_HALF_LEN + 0.1; z += 60) for (const s of [-1, 1]) m.box(s * (RUNWAY_HALF_W + 1.6), E, z, 0.3, 0.3, 0.3, [0.55, 0.55, 0.55], 7, 7);
-  const geo = m.build();
+  m.obox(0, 0.28, 0, 1.8, 0.75, 4.4, 0, [1, 1, 1], 14, 14);
+  m.obox(0, 0.95, 0.15, 1.6, 0.6, 2.4, 0, [0.07, 0.1, 0.13], 2, 14);
+  m.obox(0, 0.1, 0, 1.6, 0.35, 4.2, 0, [0.04, 0.04, 0.04], 12, 12);
+  return m.build();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+export function createAirports(u: WorldUniforms, register?: (m: THREE.Material) => void): Airport {
+  const root = new THREE.Group();
+  root.name = 'airports';
   const propMat = createPropMaterial(u);
-  const props = new THREE.Mesh(geo, propMat);
-  props.name = 'airport-props';
-  group.add(props);
+  register?.(propMat);
+  const disposables: { dispose(): void }[] = [propMat];
+  const socks: ReturnType<typeof createWindsock>[] = [];
+  const lightSets: ReturnType<typeof createLights>[] = [];
+  const lightMeshes: THREE.Points[] = [];
+  const jetGeoms = JET_KINDS.map((k) => buildJet(k));
+  const carGeo = buildCarGeometry();
+  disposables.push(carGeo, ...jetGeoms);
+  let instances = 0, lightCount = 0;
+  const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(1, 1, 1), tmpC = new THREE.Color(), axisY = new THREE.Vector3(0, 1, 0);
 
-  const lights = createLights();
-  group.add(lights.points);
+  AIRPORT_SPECS.forEach((sp) => {
+    const g = new THREE.Group();
+    g.name = 'airport-' + sp.id;
+    g.position.set(sp.x, sp.elevationM, sp.z);
+    g.rotation.y = -sp.headingRad;
+    const props: PropsResult = sp.tier === 0 ? buildHubProps() : buildRegionalProps();
+    const geo = props.mesher.build();
+    disposables.push(geo);
+    const mesh = new THREE.Mesh(geo, propMat);
+    mesh.name = 'airport-props';
+    mesh.castShadow = false;
+    g.add(mesh);
 
-  const sock = createWindsock(u, sx, sz);
-  group.add(sock.mesh);
+    // parked jets
+    for (let kind = 0; kind < JET_KINDS.length; kind++) {
+      const list = props.jets.filter((j) => j.kind === kind);
+      if (!list.length) continue;
+      const im = new THREE.InstancedMesh(jetGeoms[kind], propMat, list.length);
+      list.forEach((j, i) => {
+        tmpQ.setFromAxisAngle(axisY, j.yaw);
+        tmpP.set(j.x, 0, j.z);
+        tmpM.compose(tmpP, tmpQ, tmpS);
+        im.setMatrixAt(i, tmpM);
+        const c = LIVERY_COLORS[j.livery % LIVERY_COLORS.length];
+        im.setColorAt(i, tmpC.setRGB(c[0], c[1], c[2]));
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.frustumCulled = false;
+      im.name = 'parked-jets-' + kind;
+      g.add(im);
+      instances += list.length;
+    }
+    // cars
+    if (props.cars.length) {
+      const im = new THREE.InstancedMesh(carGeo, propMat, props.cars.length);
+      props.cars.forEach((c, i) => {
+        tmpQ.setFromAxisAngle(axisY, c.yaw);
+        tmpP.set(c.x, 0, c.z);
+        tmpM.compose(tmpP, tmpQ, tmpS);
+        im.setMatrixAt(i, tmpM);
+        const col = CAR_PALETTE[c.color % CAR_PALETTE.length];
+        im.setColorAt(i, tmpC.setRGB(col[0], col[1], col[2]));
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.frustumCulled = false;
+      im.name = 'carpark-cars';
+      g.add(im);
+      instances += props.cars.length;
+    }
+    // lights
+    const lights = createLights(sp, props.floodlights);
+    g.add(lights.points);
+    lightSets.push(lights);
+    lightMeshes.push(lights.points);
+    lightCount += lights.count;
+    disposables.push(lights.points.geometry, lights.points.material as THREE.Material);
+    // windsocks (+ poles are merged in the prop mesh? add pole geometry here)
+    for (const [x, z] of props.windsocks) {
+      const s = createWindsock(u, x, z);
+      g.add(s.mesh);
+      socks.push(s);
+      disposables.push(s.geom, s.mat);
+      const pole = new Mesher();
+      pole.cylinder(x, 0, z, 0.09, 6.2, 8, [0.85, 0.85, 0.85], 7, 7);
+      pole.cylinder(x, 0, z, 0.4, 0.35, 8, [0.5, 0.5, 0.5], 4, 4);
+      const pg = pole.build();
+      disposables.push(pg);
+      g.add(new THREE.Mesh(pg, propMat));
+    }
+    root.add(g);
+  });
 
-  let windX = 0, windZ = -1, windSpd = 4.0, gust = 0;
+  let windX = 0, windZ = -1, windSpd = 4.0;
   const windTarget = new THREE.Vector2(0, -1);
+  const fov = { v: 800 };
 
   return {
-    group,
+    group: root,
     setWind(x, z) {
       const s = Math.hypot(x, z);
       windSpd = s;
       if (s > 0.1) windTarget.set(x / s, z / s);
     },
+    setLightsVisible(v) { for (const l of lightMeshes) l.visible = v; },
+    stats() { return { lights: lightCount, instances }; },
     update(camera, dt) {
-      // sock direction eases towards the target, with gentle gusting direction wobble
       const t = u.time.value;
-      gust = 0.5 + 0.5 * Math.sin(t * 0.6) * Math.sin(t * 0.37 + 1.0);
+      const gust = 0.5 + 0.5 * Math.sin(t * 0.6) * Math.sin(t * 0.37 + 1.0);
       const wob = Math.sin(t * 0.43) * 0.12;
       const ca = Math.cos(wob), sa = Math.sin(wob);
       const tx = windTarget.x * ca - windTarget.y * sa, tz = windTarget.x * sa + windTarget.y * ca;
       windX += (tx - windX) * Math.min(1, dt * 1.5);
       windZ += (tz - windZ) * Math.min(1, dt * 1.5);
       const l = Math.hypot(windX, windZ) || 1;
-      sock.uniforms.uDir.value.set(windX / l, windZ / l);
-      sock.uniforms.uWind.value = Math.min(1, (windSpd * (0.8 + 0.4 * gust)) / 7.0);
-      // lights
-      const fovScale = (typeof window !== 'undefined' ? window.innerHeight * (window.devicePixelRatio || 1) : 720) / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      lights.uniforms.uScale.value = fovScale;
-      lights.uniforms.uIntensity.value = 0.22 + 0.78 * u.night.value;
+      for (const s of socks) {
+        s.uniforms.uDir.value.set(windX / l, windZ / l);
+        s.uniforms.uWind.value = Math.min(1, (windSpd * (0.8 + 0.4 * gust)) / 7.0);
+      }
+      fov.v = (typeof window !== 'undefined' ? window.innerHeight * (window.devicePixelRatio || 1) : 720) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      for (const ls of lightSets) {
+        ls.uniforms.uScale.value = fov.v;
+        ls.uniforms.uIntensity.value = 0.22 + 0.78 * u.lights.value;
+        ls.uniforms.uTime.value = t;
+      }
     },
     dispose() {
-      geo.dispose();
-      propMat.dispose();
-      lights.points.geometry.dispose();
-      (lights.points.material as THREE.Material).dispose();
-      sock.geom.dispose();
-      sock.mat.dispose();
+      for (const d of disposables) d.dispose();
+      root.clear();
     },
   };
 }
