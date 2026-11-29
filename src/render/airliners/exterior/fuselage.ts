@@ -175,15 +175,15 @@ export function buildFuselage(spec: Spec, m: FuselageMats): FuselageResult {
   const frameParts: BufferGeometry[] = [];
   const C = F.cockpit;
   for (const left of [false, true]) {
-    glassParts.push(paneGeo(C.front[0], C.front[1], C.front[2], C.front[3], 0.012, left, 6, 8, 0.45));
-    frameParts.push(paneGeo(C.front[0] - 0.02, C.front[1] + 0.02, C.front[2] - 1.8, C.front[3] + 1.8, 0.006, left, 3, 4, 0.45));
-    glassParts.push(paneGeo(C.side[0], C.side[1], C.side[2], C.side[3], 0.012, left, 6, 5, 0.15));
-    frameParts.push(paneGeo(C.side[0] - 0.02, C.side[1] + 0.02, C.side[2] - 1.8, C.side[3] + 1.8, 0.006, left, 3, 4, 0.15));
-    glassParts.push(paneGeo(C.aft[0], Math.min(C.aft[1], 1.02), C.aft[2], C.aft[3], 0.012, left, 4, 4));
-    frameParts.push(paneGeo(C.aft[0] - 0.02, Math.min(C.aft[1], 1.02) + 0.02, C.aft[2] - 1.4, C.aft[3] + 1.4, 0.006, left, 3, 4));
+    glassParts.push(paneGeo(C.front[0], C.front[1], C.front[2], C.front[3], 0.020, left, 12, 14, 0.45));
+    frameParts.push(paneGeo(C.front[0] - 0.02, C.front[1] + 0.02, C.front[2] - 1.8, C.front[3] + 1.8, 0.011, left, 10, 12, 0.45));
+    glassParts.push(paneGeo(C.side[0], C.side[1], C.side[2], C.side[3], 0.020, left, 10, 8, 0.15));
+    frameParts.push(paneGeo(C.side[0] - 0.02, C.side[1] + 0.02, C.side[2] - 1.8, C.side[3] + 1.8, 0.011, left, 10, 8, 0.15));
+    glassParts.push(paneGeo(C.aft[0], C.aft[1], C.aft[2], C.aft[3], 0.020, left, 6, 6));
+    frameParts.push(paneGeo(C.aft[0] - 0.02, C.aft[1] + 0.02, C.aft[2] - 1.4, C.aft[3] + 1.4, 0.011, left, 6, 6));
   }
   // centre post between the front panes (thin dark strip)
-  frameParts.push(paneGeo(C.front[0] - 0.02, C.front[1] + 0.02, -2.0, 2.0, 0.009, false, 3, 2, 0.0));
+  frameParts.push(paneGeo(C.front[0] - 0.02, C.front[1] + 0.02, -2.0, 2.0, 0.016, false, 10, 2, 0.0));
   const glass = new Mesh(mergeG(glassParts.map(std)), m.glass);
   glass.name = 'windscreen-glass'; glass.renderOrder = 0;
   const frames = new Mesh(mergeG(frameParts.map(std)), m.frame);
