@@ -184,10 +184,11 @@ vec3 stars(vec3 d, float pix){
     vec3 pos = 0.25 + 0.5 * h33(cell + 91.7);
     float dist = length(fp - pos);
     float mag = pow(h31(cell + 5.0), layer == 0 ? 2.2 : layer == 1 ? 4.0 : 6.0);
-    float rad = clamp(max(pix * sc * 0.6, 0.02) * (1.0 + 1.2 * mag * float(2 - layer)), 0.0, 0.12);
-    float cut = 1.0 - smoothstep(0.15, 0.245, dist);                  // keep every star inside its own cell (no square sprites)
+    // Star discs stay small and the halo tail is short: with night auto-exposure + bloom a long tail reads as big blurry blobs.
+    float rad = clamp(max(pix * sc * 0.6, 0.02) * (1.0 + 0.6 * mag * float(2 - layer)), 0.0, 0.06);
+    float cut = 1.0 - smoothstep(0.10, 0.20, dist);                   // keep every star inside its own cell (no square sprites)
     float core = exp(-dist * dist / (rad * rad));
-    float halo = (layer == 0 ? 0.08 : 0.025) * mag * rad / (dist + rad * 1.5) * cut;
+    float halo = (layer == 0 ? 0.02 : 0.006) * mag * rad / (dist + rad * 1.5) * cut;
     float tw = 1.0 - horizonTw * (0.5 + 0.5 * sin(uTime * (1.5 + 5.0 * r.y) + r.z * 40.0)) * (0.4 + 0.6 * h31(cell));
     float lum = (0.06 + 1.1 * mag) * (layer == 0 ? 0.10 : layer == 1 ? 0.055 : 0.032);
     col += present * (core + halo) * lum * tw * starTint(h31(cell + 33.0));
