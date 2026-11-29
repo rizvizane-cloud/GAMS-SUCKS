@@ -20,6 +20,9 @@ const SHOTS = {
   forest_ground: 'x=3150&z=-2650&agl=2&yaw=10&pitch=3&sun=35&saz=120',
   windsock: 'x=-18&z=-120&agl=7&yaw=-14&pitch=2&sun=35&saz=120',
   alpine: 'x=9000&z=-13000&agl=150&yaw=0&pitch=-4&sun=30&saz=110&fog=0.00003',
+  shadow: 'x=0&z=700&agl=14&yaw=0&pitch=-10&sun=30&saz=100&caster=1&cx=0&cz=640',
+  origin: 'x=0&z=800&agl=300&yaw=0&pitch=-6&sun=38&saz=140&org=1',
+  fallback_lights: 'x=0&z=800&agl=120&yaw=10&pitch=-6&sun=38&saz=140&lights=0&exp=1',
   apron: 'x=60&z=480&agl=60&yaw=20&pitch=-14&sun=35&saz=200',
 };
 

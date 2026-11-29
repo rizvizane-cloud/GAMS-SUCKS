@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING } from './glslCommon';
-import type { WorldUniforms } from './uniforms';
+import { sharedUniforms, type WorldUniforms } from './uniforms';
 import { SPLIT_K } from './terrainShader';
 
 const WAVES = /* glsl */ `
@@ -30,6 +30,7 @@ attribute vec2 aMisc;
 uniform float uSplitK;
 uniform float uWaterLevel;
 uniform float uTime;
+uniform vec3 uOffset;
 varying vec3 vWorldPos;
 varying float vDepth;
 varying float vHeave;
@@ -52,14 +53,14 @@ void main(){
     vec4 wv = WV[i];
     float k = 6.28318 / wv.z;
     float fade = 1.0 - smoothstep(wv.z * 0.10, wv.z * 0.30, spacing);
-    float ph = k * dot(wv.xy, w0.xz) - waveOmega_(k) * uTime + float(i) * 1.7;
+    float ph = k * dot(wv.xy, w0.xz - uOffset.xz) - waveOmega_(k) * uTime + float(i) * 1.7;
     heave += wv.w * sin(ph) * fade;
   }
   heave *= deep * far;
   vHeave = heave;
   vec3 wp = w0.xyz;
-  wp.y = uWaterLevel + heave - aMisc.x;
-  vWorldPos = wp;
+  wp.y = uWaterLevel + uOffset.y + heave - aMisc.x;
+  vWorldPos = wp - uOffset;
   vDepth = depth;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
@@ -69,6 +70,7 @@ void main(){
 `;
 
 const frag = /* glsl */ `
+#include <common>
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
@@ -101,7 +103,7 @@ void main(){
   float depth = vDepth;
   if (depth < -0.05) discard;
   vec3 P = vWorldPos;
-  vec3 toCam = cameraPosition - P;
+  vec3 toCam = (cameraPosition - uOffset) - P;
   float dist = length(toCam);
   vec3 V = toCam / dist;
 
@@ -197,15 +199,7 @@ void main(){
 
 export function createWaterMaterial(u: WorldUniforms, waterLevel: number): THREE.ShaderMaterial {
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
-  Object.assign(uniforms, {
-    uSunDir: u.sunDir,
-    uSunColor: u.sunColor,
-    uSkyColor: u.skyColor,
-    uGroundColor: u.groundColor,
-    uTime: u.time,
-    uSplitK: { value: SPLIT_K },
-    uWaterLevel: { value: waterLevel },
-  });
+  Object.assign(uniforms, sharedUniforms(u), { uSplitK: { value: SPLIT_K }, uWaterLevel: { value: waterLevel } });
   return new THREE.ShaderMaterial({
     name: 'WaterMaterial',
     vertexShader: vert,

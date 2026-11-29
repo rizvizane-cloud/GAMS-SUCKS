@@ -5,9 +5,9 @@
  * hemisphere + sun PBR-ish lighting and THREE fog.
  */
 import * as THREE from 'three';
-import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING } from './glslCommon';
+import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING, GLSL_SHADOW_FRAG, GLSL_SHADOW_VERT, GLSL_SHADOW_VERT_PARS } from './glslCommon';
 import { airportSdfGlsl, RUNWAY_HALF_LEN, RUNWAY_HALF_W } from './airportLayout';
-import type { WorldUniforms } from './uniforms';
+import { sharedUniforms, type WorldUniforms } from './uniforms';
 
 export const SPLIT_K = 2.0;
 const F = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
@@ -17,6 +17,7 @@ attribute vec4 aMat;
 attribute vec4 aEnv;   // morph dy, lod size, forest, farm
 attribute vec2 aMisc;  // skirt drop, occlusion
 uniform float uSplitK;
+uniform vec3 uOffset;
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
 varying vec4 vMat;
@@ -24,6 +25,7 @@ varying vec4 vEnv;
 varying float vOcc;
 #include <fog_pars_vertex>
 #include <logdepthbuf_pars_vertex>
+${GLSL_SHADOW_VERT_PARS}
 void main(){
   vec3 pos = position;
   vec4 w0 = modelMatrix * vec4(pos, 1.0);
@@ -32,7 +34,7 @@ void main(){
   float f = smoothstep(0.65 * E, E, d);
   pos.y += aEnv.x * f;
   vec4 wp = modelMatrix * vec4(pos, 1.0);
-  vWorldPos = wp.xyz;
+  vWorldPos = wp.xyz - uOffset;
   vNormalW = normalize(mat3(modelMatrix) * normal);
   vMat = aMat;
   vEnv = aEnv;
@@ -41,14 +43,17 @@ void main(){
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
   #include <logdepthbuf_vertex>
+  ${GLSL_SHADOW_VERT}
 }
 `;
 
 const frag = /* glsl */ `
+#include <common>
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
 ${airportSdfGlsl()}
+${GLSL_SHADOW_FRAG}
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
 varying vec4 vMat;
@@ -104,7 +109,7 @@ void airfield_(vec2 p, float pw, inout Surf s, out float pave, out float shoulde
   float g3 = fbm2_(p * 0.06, 3);
   vec3 asphalt = mix(vec3(0.036, 0.037, 0.040), vec3(0.075, 0.075, 0.078), g3 * 0.8 + 0.1);
   asphalt *= 0.82 + 0.3 * g1 + 0.2 * g2;
-  float camD = length(p - cameraPosition.xz);
+  float camD = length(p - (cameraPosition.xz - uOffset.xz));
   if (camD < 80.0) asphalt *= 1.0 + (1.0 - smoothstep(5.0, 80.0, camD)) * (0.5 * (noise2_(p * 47.0) - 0.5) + 0.35 * (noise2_(p * 131.0) - 0.5));
   // repair patches (rectangular, lighter/darker)
   vec2 cell = floor(p / vec2(11.0, 37.0));
@@ -112,7 +117,7 @@ void airfield_(vec2 p, float pw, inout Surf s, out float pave, out float shoulde
   if (ph > 0.86) asphalt *= 0.78 + 0.5 * hash21_(cell + 3.0);
   // hairline cracks
   float cr = abs(noise2_(p * 1.9 + 4.0) - 0.5);
-  asphalt *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.006, cr)) * (1.0 - smoothstep(10.0, 60.0, length(p - cameraPosition.xz)));
+  asphalt *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.006, cr)) * (1.0 - smoothstep(10.0, 60.0, length(p - (cameraPosition.xz - uOffset.xz))));
   // runway-local coords
   float u = p.x;
   float v = p.y;
@@ -200,7 +205,8 @@ void airfield_(vec2 p, float pw, inout Surf s, out float pave, out float shoulde
 void main(){
   #include <logdepthbuf_fragment>
   vec3 P = vWorldPos;
-  vec3 toCam = cameraPosition - P;
+  vec3 camW = cameraPosition - uOffset;
+  vec3 toCam = camW - P;
   float dist = length(toCam);
   vec3 V = toCam / dist;
   vec3 Ng = normalize(vNormalW);
@@ -332,7 +338,7 @@ void main(){
   rock = mix(rock, vec3(0.10, 0.12, 0.05), smoothstep(0.6, 0.8, nM.x) * (1.0 - smoothstep(1200.0, 1700.0, h)) * 0.35);
 
   // snow
-  vec3 snow = mix(vec3(0.60, 0.63, 0.69), vec3(0.76, 0.78, 0.82), nS.x);
+  vec3 snow = mix(vec3(0.46, 0.49, 0.55), vec3(0.62, 0.64, 0.68), nS.x);
 
   vec3 albedo = grass * bw.x + dirt * bw.y + rock * bw.z + snow * bw.w;
   float rough = 0.88 * bw.x + 0.93 * bw.y + 0.86 * bw.z + 0.55 * bw.w;
@@ -372,7 +378,8 @@ void main(){
   float occ = vOcc * (0.82 + 0.35 * nM.x) * mix(1.0, 0.75 + 0.5 * nS.x, 0.5 * fineW);
   occ *= 1.0 - 0.35 * forest;
   float grassSheen = pow(1.0 - max(dot(N, V), 0.0), 3.0) * bw.x * (1.0 - pave) * 0.35;
-  vec3 col = shadePBR_(albedo, N, V, rough, f0, occ, 1.0, 0.0);
+  float shadow = min(sunShadow_(), cloudShadow_(P.xz));
+  vec3 col = shadePBR_(albedo, N, V, rough, f0, occ, shadow, 0.0);
   col += uSunColor * albedo * grassSheen * max(dot(Ng, uSunDir) + 0.2, 0.0) * 0.5;
 
   gl_FragColor = vec4(col, 1.0);
@@ -383,22 +390,15 @@ void main(){
 `;
 
 export function createTerrainMaterial(u: WorldUniforms): THREE.ShaderMaterial {
-  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
-  Object.assign(uniforms, {
-    uSunDir: u.sunDir,
-    uSunColor: u.sunColor,
-    uSkyColor: u.skyColor,
-    uGroundColor: u.groundColor,
-    uTime: u.time,
-    uSplitK: { value: SPLIT_K },
-  });
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, THREE.UniformsLib.lights]);
+  Object.assign(uniforms, sharedUniforms(u), { uSplitK: { value: SPLIT_K } });
   return new THREE.ShaderMaterial({
     name: 'TerrainMaterial',
     vertexShader: vert,
     fragmentShader: frag,
     uniforms,
     fog: true,
-    lights: false,
+    lights: true, // only to receive the key light's shadow map (aircraft shadow on the ground)
     side: THREE.DoubleSide,
   });
 }

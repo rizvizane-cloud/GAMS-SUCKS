@@ -9,7 +9,14 @@ export interface WorldUniforms {
   time: { value: number };
   /** 0 = full day, 1 = night (drives light intensity) */
   night: { value: number };
+  offset: { value: THREE.Vector3 };
+  cloudMap: { value: THREE.Texture };
+  cloudCenter: { value: THREE.Vector2 };
+  cloudHalf: { value: number };
 }
+
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+WHITE.needsUpdate = true;
 
 export function createWorldUniforms(): WorldUniforms {
   return {
@@ -19,6 +26,10 @@ export function createWorldUniforms(): WorldUniforms {
     groundColor: { value: new THREE.Color(0.12, 0.11, 0.09) },
     time: { value: 0 },
     night: { value: 0 },
+    offset: { value: new THREE.Vector3() },
+    cloudMap: { value: WHITE },
+    cloudCenter: { value: new THREE.Vector2() },
+    cloudHalf: { value: 0 },
   };
 }
 
@@ -40,12 +51,12 @@ export function updateWorldLighting(u: WorldUniforms, sunDir: THREE.Vector3, fog
   // direct sun: warm and dimmer near the horizon
   tmpA.setRGB(1.0, 0.93 - 0.42 * warm, 0.82 - 0.62 * warm);
   const atten = 0.35 + 0.65 * sstep(0.0, 0.35, e);
-  u.sunColor.value.copy(tmpA).multiplyScalar(2.4 * day * atten);
+  u.sunColor.value.copy(tmpA).multiplyScalar(5.0 * day * atten);
   // sky ambient
   tmpA.setRGB(0.30, 0.42, 0.62).multiplyScalar(0.95);
   tmpB.setRGB(0.42, 0.30, 0.30).multiplyScalar(0.7);
   tmpA.lerp(tmpB, warm * 0.6 * day);
-  tmpA.multiplyScalar(0.06 + 0.94 * day);
+  tmpA.multiplyScalar((0.06 + 0.94 * day) * 2.2);
   // night tint
   const nightCol = tmpB.setRGB(0.012, 0.018, 0.04);
   tmpA.lerp(nightCol, 1 - day).addScalar(0.0);
@@ -55,6 +66,43 @@ export function updateWorldLighting(u: WorldUniforms, sunDir: THREE.Vector3, fog
     tmpA.lerp(fc, 0.3);
   }
   u.skyColor.value.copy(tmpA);
-  u.groundColor.value.setRGB(0.13, 0.115, 0.09).multiplyScalar(0.05 + 0.95 * day * (0.35 + 0.65 * sstep(0, 0.3, e)));
+  u.groundColor.value.setRGB(0.13, 0.115, 0.09).multiplyScalar((0.05 + 0.95 * day * (0.35 + 0.65 * sstep(0, 0.3, e))) * 2.2);
   u.night.value = 1 - day;
+}
+
+/** The uniform objects every world material shares (by reference). */
+export function sharedUniforms(u: WorldUniforms) {
+  return {
+    uSunDir: u.sunDir, uSunColor: u.sunColor, uSkyColor: u.skyColor, uGroundColor: u.groundColor, uTime: u.time,
+    uOffset: u.offset, uCloudMap: u.cloudMap, uCloudCenter: u.cloudCenter, uCloudHalf: u.cloudHalf,
+  };
+}
+
+const _p = new THREE.Vector3();
+const _t = new THREE.Vector3();
+
+/**
+ * Take key light + ambient from the scene's own lights when present (the render module's `sky` provides a
+ * DirectionalLight whose colour is irradiance in "light units" and a HemisphereLight whose colour / groundColor hold the
+ * sky / ground irradiance even when its intensity is 0 because IBL is active). Returns true when scene lights were used.
+ */
+export function updateFromSceneLights(
+  u: WorldUniforms,
+  sun: THREE.DirectionalLight | null,
+  hemi: THREE.HemisphereLight | null,
+): boolean {
+  if (!sun) return false;
+  sun.getWorldPosition(_p);
+  sun.target.getWorldPosition(_t);
+  _p.sub(_t);
+  if (_p.lengthSq() > 1e-6) u.sunDir.value.copy(_p).normalize();
+  const k = sun.intensity / Math.PI;
+  u.sunColor.value.copy(sun.color).multiplyScalar(k);
+  if (hemi) {
+    u.skyColor.value.copy(hemi.color).multiplyScalar(1 / Math.PI);
+    u.groundColor.value.copy(hemi.groundColor).multiplyScalar(1 / Math.PI);
+  }
+  const lum = u.sunColor.value.r + u.sunColor.value.g + u.sunColor.value.b;
+  u.night.value = 1 - sstep(0.0, 0.6, lum);
+  return true;
 }

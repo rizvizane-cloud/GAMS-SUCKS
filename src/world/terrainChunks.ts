@@ -16,7 +16,7 @@ import type { WorldUniforms } from './uniforms';
 
 export const MIN_SIZE = 64; // finest chunk: 64 m / 32 = 2 m vertex spacing
 export const TOP_LEVEL = 9; // 64 * 2^9 = 32768 m
-const MAX_CACHED = 1300;
+const MAX_CACHED = 1000;
 const SKIRT_TRIS = 4 * CHUNK_N * 2;
 const TRIS_PER_CHUNK = CHUNK_N * CHUNK_N * 2 + SKIRT_TRIS;
 
@@ -73,6 +73,7 @@ export class TerrainLOD {
   private indices = buildChunkIndices();
   private frustum = new THREE.Frustum();
   private pv = new THREE.Matrix4();
+  private inv = new THREE.Matrix4();
   private tmpV = new THREE.Vector3();
   private cam = new THREE.Vector3();
   private results: { node: Node; data: ChunkData }[] = [];
@@ -168,11 +169,20 @@ export class TerrainLOD {
     else this.want(n, -n.level * 1e7 + dist - 5e6);
   }
 
-  update(camera: THREE.Camera) {
+  /**
+   * `parentMatrix` = matrixWorld of the group holding the terrain (a floating-origin root may offset it); all
+   * selection maths is done in the group's local (= true world) frame.
+   */
+  update(camera: THREE.Camera, parentMatrix?: THREE.Matrix4) {
     this.frame++;
     camera.updateMatrixWorld();
     this.cam.setFromMatrixPosition(camera.matrixWorld);
     this.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (parentMatrix) {
+      this.pv.multiply(parentMatrix);
+      this.inv.copy(parentMatrix).invert();
+      this.cam.applyMatrix4(this.inv);
+    }
     this.frustum.setFromProjectionMatrix(this.pv);
 
     // 1. integrate finished chunks (budgeted)
@@ -267,6 +277,11 @@ export class TerrainLOD {
     g.setAttribute('aEnv', new THREE.BufferAttribute(d.env, 4));
     g.setAttribute('aMisc', new THREE.BufferAttribute(d.misc, 2));
     g.setIndex(new THREE.BufferAttribute(this.indices, 1));
+    // free the CPU copies once uploaded (chunks are regenerated on demand, never read back)
+    for (const name of ['position', 'normal', 'aMat', 'aEnv', 'aMisc']) {
+      const a = g.getAttribute(name) as THREE.BufferAttribute;
+      a.onUpload(() => { (a as unknown as { array: unknown }).array = null; });
+    }
     const half = node.size / 2;
     const hasWater = d.minY < 3.5;
     const skirt = node.size / CHUNK_N * 1.1 + 1;

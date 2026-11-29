@@ -5,8 +5,8 @@
  *       5 hangar door, 6 window facade, 7 painted steel (tanks), 8 emissive fixture lens
  */
 import * as THREE from 'three';
-import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING } from './glslCommon';
-import type { WorldUniforms } from './uniforms';
+import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING, GLSL_SHADOW_FRAG, GLSL_SHADOW_VERT, GLSL_SHADOW_VERT_PARS } from './glslCommon';
+import { sharedUniforms, type WorldUniforms } from './uniforms';
 
 const vert = /* glsl */ `
 attribute vec3 color;
@@ -20,6 +20,7 @@ varying vec2 vUv;
 varying float vMat;
 #include <fog_pars_vertex>
 #include <logdepthbuf_pars_vertex>
+${GLSL_SHADOW_VERT_PARS}
 void main(){
   vec4 lp = vec4(position, 1.0);
   vec3 ln = normal;
@@ -40,14 +41,17 @@ void main(){
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
   #include <logdepthbuf_vertex>
+  ${GLSL_SHADOW_VERT}
 }
 `;
 
 const frag = /* glsl */ `
+#include <common>
 ${GLSL_LIGHT_UNIFORMS}
 uniform float uNight;
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
+${GLSL_SHADOW_FRAG}
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
 varying vec3 vTanW;
@@ -124,7 +128,8 @@ void main(){
     rough = 0.2;
   }
 
-  vec3 col = shadePBR_(albedo, N, V, rough, f0, 0.9 + 0.1 * n2, 1.0, metal) + emis;
+  float shadow = min(sunShadow_(), cloudShadow_(P.xz - uOffset.xz));
+  vec3 col = shadePBR_(albedo, N, V, rough, f0, 0.9 + 0.1 * n2, shadow, metal) + emis;
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -133,21 +138,15 @@ void main(){
 `;
 
 export function createPropMaterial(u: WorldUniforms): THREE.ShaderMaterial {
-  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
-  Object.assign(uniforms, {
-    uSunDir: u.sunDir,
-    uSunColor: u.sunColor,
-    uSkyColor: u.skyColor,
-    uGroundColor: u.groundColor,
-    uTime: u.time,
-    uNight: u.night,
-  });
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, THREE.UniformsLib.lights]);
+  Object.assign(uniforms, sharedUniforms(u), { uNight: u.night });
   return new THREE.ShaderMaterial({
     name: 'PropMaterial',
     vertexShader: vert,
     fragmentShader: frag,
     uniforms,
     fog: true,
+    lights: true,
     side: THREE.DoubleSide,
   });
 }

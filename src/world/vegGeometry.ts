@@ -77,7 +77,7 @@ export function buildConifer(): THREE.BufferGeometry {
 export function buildBroadleaf(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [trunk(0.045, 0.025, 0.55, [0.085, 0.06, 0.04])];
   const blobs: [number, number, number, number][] = [
-    [0, 0.66, 0, 0.3], [0.17, 0.52, 0.08, 0.22], [-0.15, 0.78, -0.07, 0.22], [0.02, 0.5, -0.17, 0.19], [-0.12, 0.55, 0.14, 0.2],
+    [0, 0.66, 0, 0.3], [0.17, 0.52, 0.08, 0.22], [-0.15, 0.76, -0.07, 0.22],
   ];
   blobs.forEach(([cx, cy, cz, r], bi) => {
     const g = smoothSphere(r, 1);
@@ -112,7 +112,7 @@ export function buildShrub(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const blobs: [number, number, number, number][] = [[0, 0.32, 0, 0.5], [0.35, 0.22, 0.1, 0.32], [-0.3, 0.24, -0.15, 0.34]];
   blobs.forEach(([cx, cy, cz, r], bi) => {
-    const g = smoothSphere(r, 1);
+    const g = smoothSphere(r, bi === 0 ? 1 : 0);
     const p = g.getAttribute('position');
     for (let v = 0; v < p.count; v++) {
       const x = p.getX(v), y = p.getY(v), z = p.getZ(v);

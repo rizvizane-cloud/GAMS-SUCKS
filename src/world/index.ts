@@ -8,7 +8,7 @@ import { Heightfield, createTerrainProvider, SEA_LEVEL } from './heightfield';
 import { RUNWAY } from './airportLayout';
 import { GenPool } from './genPool';
 import { TerrainLOD } from './terrainChunks';
-import { createWorldUniforms, updateWorldLighting } from './uniforms';
+import { createWorldUniforms, updateWorldLighting, updateFromSceneLights } from './uniforms';
 import { createAirport } from './airport';
 import { Vegetation } from './vegetation';
 
@@ -30,6 +30,11 @@ export interface WorldEx extends World {
   /** Max distance (m) at which terrain chunks are generated/drawn (default 100 km). */
   setViewDistance(m: number): void;
   setVegetationEnabled(on: boolean): void;
+  /**
+   * Optional: ground cloud-shadow map (R channel, 1 = sunlit) covering centerXZ +/- halfSize metres in TRUE world XZ
+   * (e.g. `sky.clouds.shadowMap`). Pass a null texture to disable.
+   */
+  setCloudShadow(texture: THREE.Texture | null, centerXZ: THREE.Vector2, halfSize: number): void;
 }
 
 export function createWorld(scene: THREE.Scene, terrain: TerrainProvider): WorldEx {
@@ -62,15 +67,34 @@ export function createWorld(scene: THREE.Scene, terrain: TerrainProvider): World
 
   const fogCol = new THREE.Color();
   let t = 0;
+  let sunLight: THREE.DirectionalLight | null = null;
+  let hemiLight: THREE.HemisphereLight | null = null;
+  let lightScan = 0;
+  const findLights = () => {
+    sunLight = null;
+    hemiLight = null;
+    let best = -1;
+    scene.traverse((o) => {
+      const l = o as THREE.DirectionalLight;
+      if (l.isDirectionalLight) {
+        const sc = (l.castShadow ? 2 : 0) + (o.name === 'sun-light' ? 1 : 0);
+        if (sc > best) { best = sc; sunLight = l; }
+      } else if ((o as THREE.HemisphereLight).isHemisphereLight && !hemiLight) hemiLight = o as THREE.HemisphereLight;
+    });
+  };
   return {
     group,
     update(camera, dt, sunDir) {
       t += dt;
       uniforms.time.value = t;
       const fog = scene.fog;
-      updateWorldLighting(uniforms, sunDir, fog ? fogCol.copy(fog.color) : null);
-      lod.update(camera);
-      veg.update(camera, dt);
+      // render-space position of the world origin (non-zero when the integrator re-bases the world with a floating origin)
+      group.updateWorldMatrix(true, false);
+      uniforms.offset.value.setFromMatrixPosition(group.matrixWorld);
+      if (lightScan++ % 90 === 0) findLights();
+      if (!updateFromSceneLights(uniforms, sunLight, hemiLight)) updateWorldLighting(uniforms, sunDir, fog ? fogCol.copy(fog.color) : null);
+      lod.update(camera, group.matrixWorld);
+      veg.update(camera, dt, group.matrixWorld);
       airport.update(camera, dt);
     },
     setWind(x, z) {
@@ -78,6 +102,11 @@ export function createWorld(scene: THREE.Scene, terrain: TerrainProvider): World
     },
     setViewDistance(m) {
       lod.maxViewDist = m;
+    },
+    setCloudShadow(texture, centerXZ, halfSize) {
+      uniforms.cloudMap.value = texture ?? uniforms.cloudMap.value;
+      uniforms.cloudCenter.value.copy(centerXZ);
+      uniforms.cloudHalf.value = texture ? halfSize : 0;
     },
     setVegetationEnabled(on) {
       veg.enabled = on;

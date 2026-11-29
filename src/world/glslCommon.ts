@@ -10,11 +10,13 @@ uniform vec3 uSunColor;    // linear radiance scale of direct light
 uniform vec3 uSkyColor;    // hemisphere ambient (up)
 uniform vec3 uGroundColor; // hemisphere ambient (down)
 uniform float uTime;
+uniform vec3 uOffset;      // render-space position of the world origin (floating origin support)
+uniform sampler2D uCloudMap; // optional ground cloud-shadow map (R: 1 = sunlit); see World.setCloudShadow
+uniform vec2 uCloudCenter;
+uniform float uCloudHalf;
 `;
 
 export const GLSL_NOISE = /* glsl */ `
-const float PI = 3.14159265359;
-
 uint pcg_(uint v){
   uint s = v * 747796405u + 2891336453u;
   uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
@@ -138,4 +140,40 @@ vec3 shadePBR_(vec3 albedo, vec3 N, vec3 V, float rough, float f0, float occ, fl
   vec3 envSpec = skyAmbient_(R) * Fe * occ * (1.0 - rough * 0.6);
   return direct + amb + envSpec;
 }
+`;
+
+/** Requires <common> to be included first (PI, PI2). Receives the key DirectionalLight shadow map + cloud shadows. */
+export const GLSL_SHADOW_FRAG = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  #include <packing>
+#endif
+#include <shadowmap_pars_fragment>
+float sunShadow_(){
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    DirectionalLightShadow dls = directionalLightShadows[ 0 ];
+    return getShadow( directionalShadowMap[ 0 ], dls.shadowMapSize, dls.shadowIntensity, dls.shadowBias, dls.shadowRadius, vDirectionalShadowCoord[ 0 ] );
+  #else
+    return 1.0;
+  #endif
+}
+float cloudShadow_(vec2 worldXZ){
+  if (uCloudHalf <= 0.0) return 1.0;
+  vec2 uv = (worldXZ - uCloudCenter) / (2.0 * uCloudHalf) + 0.5;
+  vec2 e = min(uv, 1.0 - uv);
+  float edge = smoothstep(0.0, 0.08, min(e.x, e.y));
+  return mix(1.0, texture2D(uCloudMap, uv).r, edge);
+}
+`;
+
+export const GLSL_SHADOW_VERT_PARS = /* glsl */ `
+#include <shadowmap_pars_vertex>
+`;
+/** needs `vec4 wp` (render-space world position) and the `normal` attribute (world-aligned or local) in scope */
+export const GLSL_SHADOW_VERT = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  {
+    vec3 sn_ = normalize( mat3( modelMatrix ) * normal );
+    vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * ( wp + vec4( sn_ * directionalLightShadows[ 0 ].shadowNormalBias, 0.0 ) );
+  }
+#endif
 `;

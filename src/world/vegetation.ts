@@ -11,13 +11,13 @@ import { GenPool } from './genPool';
 import { buildBroadleaf, buildConifer, buildRock, buildShrub } from './vegGeometry';
 import { CELL_FAR, CELL_TREE, CELL_UNDER, CellType, VEG_REC } from './vegGen';
 import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING } from './glslCommon';
-import type { WorldUniforms } from './uniforms';
+import { sharedUniforms, type WorldUniforms } from './uniforms';
 
 const R_TREES = 1750; // tier A cell radius
 const R_FAR = 7500; // tier B cell radius
 const R_FAR_MIN = 1250;
 const R_UNDER = 500;
-const NEAR_TREE = 330;
+const NEAR_TREE = 300;
 const NEAR_SHRUB = 230;
 const NEAR_ROCK = 420;
 const TIER_SPLIT = 1500;
@@ -45,6 +45,7 @@ attribute vec4 iAux;
 uniform float uNearMax;
 uniform float uSway;
 uniform float uTime;
+uniform vec3 uOffset;
 varying vec3 vCol;
 varying vec3 vNormalW;
 varying vec3 vWorldPos;
@@ -53,7 +54,7 @@ varying vec3 vWorldPos;
 void main(){
   vec3 base = iPos.xyz;
   float scale = iPos.w;
-  float dist = distance(base, cameraPosition);
+  float dist = distance(base, cameraPosition - uOffset);
   float cutoff = uNearMax * (0.85 + 0.3 * iAux.y);
   if (dist > cutoff) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0); vNormalW = vec3(0,1,0); vWorldPos = base; return; }
   float c = cos(iAux.x), s = sin(iAux.x);
@@ -69,9 +70,10 @@ void main(){
   p.xz += wind * (uSway * hf * hf);
   // leaf flutter
   p += n * (0.012 * uSway * hf * sin(t * 6.0 + position.x * 31.0 + position.z * 27.0 + iAux.y * 20.0));
-  vec3 wp = base + p * scale;
+  vec3 wp = (modelMatrix * vec4(base + p * scale, 1.0)).xyz;
   vCol = color * (0.82 + 0.36 * iAux.y) * vec3(1.0 + 0.1 * (iAux.y - 0.5), 1.0, 1.0 - 0.15 * (iAux.y - 0.5));
   vNormalW = n;
+  wp = (modelMatrix * vec4(wp, 1.0)).xyz;
   vWorldPos = wp;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
@@ -80,6 +82,7 @@ void main(){
 }
 `;
 const nearFrag = /* glsl */ `
+#include <common>
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
@@ -116,6 +119,7 @@ uniform float uTierSplit;
 uniform float uWidth;
 uniform float uSway;
 uniform float uTime;
+uniform vec3 uOffset;
 varying vec2 vUv;
 varying float vTint;
 varying vec3 vRight;
@@ -126,7 +130,7 @@ varying vec3 vWorldPos;
 void main(){
   vec3 base = iPos.xyz;
   float scale = iPos.w;
-  vec3 toCam = cameraPosition - base;
+  vec3 toCam = (cameraPosition - uOffset) - base;
   float dist = length(toCam);
   float r = iAux.y;
   float split = uTierSplit * (0.9 + 0.2 * r);
@@ -153,6 +157,7 @@ void main(){
 }
 `;
 const bbFrag = /* glsl */ `
+#include <common>
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
@@ -213,7 +218,7 @@ void main(){
 
 function makeUniforms(u: WorldUniforms, extra: Record<string, { value: unknown }>) {
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]);
-  Object.assign(uniforms, { uSunDir: u.sunDir, uSunColor: u.sunColor, uSkyColor: u.skyColor, uGroundColor: u.groundColor, uTime: u.time }, extra);
+  Object.assign(uniforms, sharedUniforms(u), extra);
   return uniforms;
 }
 
@@ -335,11 +340,15 @@ export class Vegetation {
     return c;
   }
 
-  update(camera: THREE.Camera, dt: number) {
+  private cp = new THREE.Vector3();
+  private inv = new THREE.Matrix4();
+
+  update(camera: THREE.Camera, dt: number, parentMatrix?: THREE.Matrix4) {
     if (!this.enabled) return;
     this.frame++;
     this.time += dt;
-    const cp = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+    const cp = this.cp.setFromMatrixPosition(camera.matrixWorld);
+    if (parentMatrix) cp.applyMatrix4(this.inv.copy(parentMatrix).invert());
 
     // gather wanted cells (only re-evaluated every few frames)
     if (this.frame % 6 === 1) {
@@ -410,7 +419,7 @@ export class Vegetation {
       const d = c.data;
       const dist = Math.hypot(c.cx - cp.x, c.cz - cp.z);
       if (c.type === CellType.Trees) {
-        const near3D = dist < NEAR_TREE * 1.15 + CELL_TREE;
+        const near3D = dist < NEAR_TREE * 1.15 + CELL_TREE * 0.75;
         for (let o = 0; o < d.length; o += VEG_REC) {
           const sp = d[o + 7];
           if (near3D) (sp === 0 ? b.con : b.broad).push(d, o, 0);
@@ -421,8 +430,8 @@ export class Vegetation {
       } else {
         if (dist > R_UNDER + CELL_UNDER) continue;
         for (let o = 0; o < d.length; o += VEG_REC) {
-          if (d[o + 7] === 2) { if (dist < NEAR_SHRUB * 1.15 + CELL_UNDER) b.shrub.push(d, o, 0); }
-          else if (dist < NEAR_ROCK * 1.15 + CELL_UNDER) b.rock.push(d, o, 0);
+          if (d[o + 7] === 2) { if (dist < NEAR_SHRUB * 1.15 + CELL_UNDER * 0.75) b.shrub.push(d, o, 0); }
+          else if (dist < NEAR_ROCK * 1.15 + CELL_UNDER * 0.75) b.rock.push(d, o, 0);
         }
       }
     }

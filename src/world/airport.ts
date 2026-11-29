@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { Mesher, V3 } from './mesher';
 import { createPropMaterial } from './propMaterial';
-import { RUNWAY, RUNWAY_HALF_LEN, RUNWAY_HALF_W, PAVEMENT_BOXES } from './airportLayout';
+import { RUNWAY, RUNWAY_HALF_LEN, RUNWAY_HALF_W } from './airportLayout';
 import type { WorldUniforms } from './uniforms';
 
 const E = RUNWAY.elevationM;
@@ -224,7 +224,7 @@ function buildLights(): LightSpec[] {
   return L;
 }
 
-function createLights(): { points: THREE.Points; fixtures: THREE.InstancedMesh | null; uniforms: { uScale: { value: number }; uIntensity: { value: number } } } {
+function createLights(): { points: THREE.Points; uniforms: { uScale: { value: number }; uIntensity: { value: number } } } {
   const specs = buildLights();
   const n = specs.length;
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), dir = new Float32Array(n * 3), size = new Float32Array(n), papi = new Float32Array(n);
@@ -253,11 +253,7 @@ function createLights(): { points: THREE.Points; fixtures: THREE.InstancedMesh |
   points.frustumCulled = false;
   points.renderOrder = 3;
 
-  // fixture housings for the edge lights (instanced)
-  const edge = specs.filter((s) => s.size && s.size >= 0.45 && s.size <= 0.6 && s.p[1] === E + 0.35);
-  let fixtures: THREE.InstancedMesh | null = null;
-  void edge;
-  return { points, fixtures, uniforms: own };
+  return { points, uniforms: own };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -294,6 +290,7 @@ void main(){
   float r = mix(0.42, 0.2, s) * (0.8 + 0.2 * uWind) * (1.0 + 0.06 * sin(uTime * 6.0 + s * 9.0));
   vec3 radial = cos(aAng) * side + sin(aAng) * vec3(0.0, 1.0, 0.0);
   vec3 wp = uBase + c + side * flut + vec3(0.0, flut2, 0.0) + radial * r;
+  wp = (modelMatrix * vec4(wp, 1.0)).xyz;
   vWorldPos = wp;
   vN = radial;
   vS = s;
@@ -390,7 +387,6 @@ export function createAirport(u: WorldUniforms): Airport {
   const props = new THREE.Mesh(geo, propMat);
   props.name = 'airport-props';
   group.add(props);
-  void PAVEMENT_BOXES;
 
   const lights = createLights();
   group.add(lights.points);
