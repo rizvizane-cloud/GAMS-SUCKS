@@ -28,18 +28,22 @@ npm run build    # type-check and produce a production build
 
 | Key | Action |
 |---|---|
-| Arrows / W A S D | Pitch and roll |
+| Up / W, Down / S | Pitch down (stick forward) / pitch up (stick back) |
+| Left / A, Right / D | Roll left / right |
 | Q / E | Rudder left / right |
-| Shift / Ctrl | Throttle up / down |
-| F / V | Flaps up / down |
-| B | Brakes |
-| T / Y | Trim nose up / down |
-| M | Mixture |
-| C | Cycle camera |
-| P | Pause |
-| R | Reset |
-| H | Help |
+| Shift or PgUp / Ctrl or PgDn | Throttle up / down (0-9 set 0-90 %) |
+| K / M | Mixture richer / leaner |
+| F / V | Flaps down / up |
+| B or Space | Wheel brakes (hold) |
+| T / Y | Elevator trim nose-down / nose-up |
+| [ / ] | Altimeter setting down / up |
+| X | Restart the engine if it has quit |
+| C | Cycle camera (cockpit, chase, orbit, tower); right-drag looks around, wheel zooms |
+| P or Esc | Pause |
+| R | Reset flight |
+| H or F1 | Help |
 | N | Mute |
+| U / I / G | Toggle HUD / instrument overlay / mouse yoke |
 
 ## Architecture
 

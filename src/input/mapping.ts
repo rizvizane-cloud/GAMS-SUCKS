@@ -52,7 +52,7 @@ export const CONTROL_HELP: { group: string; rows: [string, string][] }[] = [
     ['Shift / PgUp', 'Throttle up'], ['Ctrl / PgDn', 'Throttle down'], ['0 - 9', 'Throttle 0 - 90 %'],
     ['K / M', 'Mixture richer / leaner'],
     ['F / V', 'Flaps down / up (0-10-20-30)'], ['B / Space', 'Wheel brakes (hold)'],
-    ['[ / ]', 'Altimeter setting down / up'],
+    ['[ / ]', 'Altimeter setting down / up'], ['X', 'Restart engine (if it has quit)'],
   ] },
   { group: 'Simulator', rows: [
     ['P / Esc', 'Pause'], ['R', 'Reset flight'], ['C', 'Cycle camera'], ['H / F1', 'This help'],
