@@ -158,15 +158,14 @@ export function buildFuselage(spec: Spec, m: FuselageMats): FuselageResult {
   }
 
   // ---- windscreen panes + frames -----------------------------------------------------------------------------------
-  const paneGeo = (ps0: number, ps1: number, t0: number, t1: number, off: number, left: boolean, nS = 6, nT = 6): BufferGeometry => {
+  const paneGeo = (ps0: number, ps1: number, t0: number, t1: number, off: number, left: boolean, nS = 6, nT = 6, slant = 0): BufferGeometry => {
     const s0 = ps0 * F.noseLen, s1 = ps1 * F.noseLen;
     const a = (left ? -t1 : t0) * D2R, b = (left ? -t0 : t1) * D2R;
     // slanted pane: inner edge sits further forward than the outer edge
     const g = grid(nT, nS, (i, j) => {
       const tt = i / nT;
       const th = lerp(a, b, tt);
-      const slant = (left ? 1 - tt : tt) * 0.0;
-      const s = lerp(s0, s1, j / nS) + slant;
+      const s = lerp(s0, s1, j / nS) + slant * (left ? 1 - tt : tt) * (s1 - s0);
       return hull.v3(s, th, off).toArray() as V3;
     });
     orientOutward(g, new Vector3(0, hull.yc((s0 + s1) / 2), 0));
@@ -176,15 +175,15 @@ export function buildFuselage(spec: Spec, m: FuselageMats): FuselageResult {
   const frameParts: BufferGeometry[] = [];
   const C = F.cockpit;
   for (const left of [false, true]) {
-    glassParts.push(paneGeo(C.front[0], C.front[1], C.front[2], C.front[3], 0.012, left));
-    frameParts.push(paneGeo(C.front[0] - 0.03, C.front[1] + 0.03, C.front[2] - 1.6, C.front[3] + 1.6, 0.006, left, 3, 4));
-    glassParts.push(paneGeo(C.side[0], C.side[1], C.side[2], C.side[3], 0.012, left));
-    frameParts.push(paneGeo(C.side[0] - 0.025, C.side[1] + 0.025, C.side[2] - 1.5, C.side[3] + 1.5, 0.006, left, 3, 4));
+    glassParts.push(paneGeo(C.front[0], C.front[1], C.front[2], C.front[3], 0.012, left, 6, 8, 0.45));
+    frameParts.push(paneGeo(C.front[0] - 0.02, C.front[1] + 0.02, C.front[2] - 1.8, C.front[3] + 1.8, 0.006, left, 3, 4, 0.45));
+    glassParts.push(paneGeo(C.side[0], C.side[1], C.side[2], C.side[3], 0.012, left, 6, 5, 0.15));
+    frameParts.push(paneGeo(C.side[0] - 0.02, C.side[1] + 0.02, C.side[2] - 1.8, C.side[3] + 1.8, 0.006, left, 3, 4, 0.15));
     glassParts.push(paneGeo(C.aft[0], Math.min(C.aft[1], 1.02), C.aft[2], C.aft[3], 0.012, left, 4, 4));
     frameParts.push(paneGeo(C.aft[0] - 0.02, Math.min(C.aft[1], 1.02) + 0.02, C.aft[2] - 1.4, C.aft[3] + 1.4, 0.006, left, 3, 4));
   }
   // centre post between the front panes (thin dark strip)
-  frameParts.push(paneGeo(C.front[0] - 0.02, C.front[1] + 0.02, -2.2, 2.2, 0.009, false, 3, 2));
+  frameParts.push(paneGeo(C.front[0] - 0.02, C.front[1] + 0.02, -2.0, 2.0, 0.009, false, 3, 2, 0.0));
   const glass = new Mesh(mergeG(glassParts.map(std)), m.glass);
   glass.name = 'windscreen-glass'; glass.renderOrder = 0;
   const frames = new Mesh(mergeG(frameParts.map(std)), m.frame);

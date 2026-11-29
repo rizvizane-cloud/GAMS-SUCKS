@@ -57,9 +57,9 @@ function treesCell(hf: Heightfield, ci: number, cj: number, seed: number) {
       const d = hf.forestAt(x, z, h, nrm.y);
       if (d <= 0.02) continue;
       if (hash01(ga, gb, seed + 3) > d) continue;
-      const sp = pickSpecies(hf, x, z, h, hash01(ga, gb, seed + 4), hash01(ga, gb, seed + 9));
+      const spc = pickSpecies(hf, x, z, h, hash01(ga, gb, seed + 4), hash01(ga, gb, seed + 9));
       const r5 = hash01(ga, gb, seed + 5);
-      emitTree(sp, x, h, z, r5, hash01(ga, gb, seed + 6), hash01(ga, gb, seed + 7), hash01(ga, gb, seed + 8));
+      emitTree(spc, x, h, z, r5, hash01(ga, gb, seed + 6), hash01(ga, gb, seed + 7), hash01(ga, gb, seed + 8));
     }
   }
   lineTrees(hf, ci, cj, seed);

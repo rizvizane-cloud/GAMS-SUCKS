@@ -128,6 +128,7 @@ export function takeoff(fm: AirlinerFlightModel, vr: number, flapDetent: number,
   const z0 = fm.state.position.z;
   let lift: number | null = null, liftKias = 0, airT = 0, rotKias = 0, theta = 0, maxPitch = 0, unstick = 0, unstickKias = 0;
   let climbFpm = 0, v2 = 0, tail = false, failed = false;
+  const hist: number[] = [];
   const pp = makePitchPilot(fm);
   let sh: ReturnType<typeof makeSpeedOnPitch> | null = null;
   fly(fm, c, seconds, (t) => {
@@ -150,7 +151,8 @@ export function takeoff(fm: AirlinerFlightModel, vr: number, flapDetent: number,
     airT = fm.state.onGround ? 0 : airT + DT;
     if (airT > 1 && lift === null) { lift = unstick; liftKias = unstickKias; }
     if (lift !== null && d.verticalSpeed > 2 && d.altitudeAGL > 10) c.gear = 0;
-    if (lift !== null && d.altitudeAGL > 300 && climbFpm === 0) { climbFpm = d.verticalSpeed / FPM; v2 = ias; }
+    hist.push(d.altitudeAGL); if (hist.length > 1200) hist.shift();
+    if (lift !== null && d.altitudeAGL > 460 && climbFpm === 0) { climbFpm = (hist[hist.length - 1] - hist[0]) / (hist.length * DT) / FPM; v2 = ias; }
     if (climbFpm !== 0) return true;
   });
   return {
