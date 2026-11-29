@@ -245,3 +245,107 @@ export function createPropDiscMaterial(): ShaderMaterial {
 
 export type AnyMaterial = Material;
 export { FrontSide };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// FX additions: shared PBR helpers (clearcoat paint, procedural detail normals, specular occlusion, wet surfaces, night lights).
+// All procedural; they only patch standard materials through onBeforeCompile and never touch textures.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface DetailNormalOptions {
+  /** feature size in metres of the finest bump layer (default 0.015) */
+  scale?: number;
+  /** 0..1 bump strength (default 0.25) */
+  strength?: number;
+  /** stretch the noise along local X (brushed metal) */
+  anisotropy?: number;
+}
+
+/**
+ * Adds subtle, view-stable procedural micro-detail to a MeshStandard/Physical material's NORMAL (orange peel on paint, brushed streaks on
+ * metal, grain on rubber/fabric). The pattern is anchored to the object's local position so it never swims. Cheap: two 3D value-noise taps.
+ */
+export function addDetailNormal(material: MeshStandardMaterial, opts: DetailNormalOptions = {}): MeshStandardMaterial {
+  const scale = opts.scale ?? 0.015, strength = opts.strength ?? 0.25, aniso = opts.anisotropy ?? 1;
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer) => {
+    prev.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDetailPos;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvDetailPos = position * vec3(${(1 / aniso).toFixed(3)}, 1.0, 1.0) / ${scale.toFixed(5)};`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vDetailPos;\n${NOISE_GLSL}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float osFw = max( length( dFdx( vDetailPos ) ), length( dFdy( vDetailPos ) ) );
+  float osLod = 1.0 - smoothstep( 0.18, 0.7, osFw );               // fade the micro detail out once it is finer than a pixel (no moire at distance)
+  float osH = vnoise3(vDetailPos) * 0.65 + vnoise3(vDetailPos * 2.7 + 11.0) * 0.35;
+  vec3 osDpx = dFdx( - vViewPosition ), osDpy = dFdy( - vViewPosition );
+  float osHx = dFdx( osH ), osHy = dFdy( osH );
+  vec3 osR1 = cross( osDpy, normal ), osR2 = cross( normal, osDpx );
+  float osDet = dot( osDpx, osR1 );
+  vec3 osGrad = sign( osDet ) * ( osHx * osR1 + osHy * osR2 );
+  normal = normalize( abs( osDet ) * normal - ${(strength * 0.5).toFixed(3)} * osLod * osGrad );
+}`);
+  };
+  material.customProgramCacheKey = () => `${prevKey()}|detail-${scale}-${strength}-${aniso}`;
+  material.needsUpdate = true;
+  return material;
+}
+
+/** Orange-peel clear-coated paint (MeshPhysical): the shared building block for fuselage / car-style liveries. */
+export function createClearcoatPaint(color: number, opts: { roughness?: number; metalness?: number; peel?: number } = {}): MeshPhysicalMaterial {
+  const m = new MeshPhysicalMaterial({
+    color, roughness: opts.roughness ?? 0.36, metalness: opts.metalness ?? 0.0, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.0,
+  });
+  addDetailNormal(m, { scale: 0.012, strength: opts.peel ?? 0.12 });
+  return m;
+}
+
+/**
+ * Specular occlusion for interiors / crevices: image-based reflections are faded for surfaces that cannot see much sky (normals pointing
+ * down or into a cabin). `strength` 0..1. Complements the screen-space AO of the post stack.
+ */
+export function addSpecularOcclusion(material: MeshStandardMaterial, strength = 0.7): MeshStandardMaterial {
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer) => {
+    prev.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
+{
+  vec3 osNw = inverseTransformDirection( normal, viewMatrix );
+  float osSky = clamp( osNw.y * 0.5 + 0.62, 0.0, 1.0 );
+  reflectedLight.indirectSpecular *= mix( 1.0, osSky * osSky, ${strength.toFixed(3)} );
+}
+#include <aomap_fragment>`);
+  };
+  material.customProgramCacheKey = () => `${prevKey()}|specocc-${strength}`;
+  material.needsUpdate = true;
+  return material;
+}
+
+/**
+ * Mark a standard material as rain-sensitive: darker and glossier on upward-facing surfaces while `scene.userData.wetness` > 0.
+ * (Thin wrapper over scene.userData.registerWetSurface so aircraft code does not need the scene.)
+ */
+export function makeWettable(material: MeshStandardMaterial, opts: { darken?: number; gloss?: number } = {}): MeshStandardMaterial {
+  material.userData.osWet = { darken: opts.darken ?? 0.3, gloss: opts.gloss ?? 0.8 };
+  material.needsUpdate = true;
+  return material;
+}
+
+/**
+ * Self-lit HDR lamp / indicator / window glow. The colour is multiplied beyond 1 and NOT tone-mapped per material, so the post stack's bloom
+ * and the exposure ramp make it bloom at night (exposure x30) while it stays a plain bright dot at noon.
+ */
+export function createEmissiveLight(color: number, hdr = 10): MeshBasicMaterial {
+  const m = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(hdr), toneMapped: false });
+  m.userData.hdr = hdr;
+  return m;
+}
+
+/** Cabin / terminal window glow that brightens as night falls (`renderState.night` 0..1): call once per frame or when the time changes. */
+export function updateNightGlow(material: MeshStandardMaterial, baseColor: number, night: number, maxIntensity = 1.6): void {
+  material.emissive.set(baseColor);
+  material.emissiveIntensity = maxIntensity * Math.min(1, Math.max(0, (night - 0.15) / 0.5));
+}

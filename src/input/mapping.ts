@@ -79,7 +79,7 @@ export const CONTROL_HELP: { group: string; rows: [string, string][] }[] = [
     ['Shift / PgUp', 'Throttle up'], ['Ctrl / PgDn', 'Throttle down'], ['0 - 9', 'Throttle 0 - 90 %'],
     ['K / M', 'Mixture richer / leaner (piston)'],
     ['F / V', 'Flaps down / up (one detent per press)'], ['B / Space', 'Wheel brakes (hold)'],
-    ['[ / ]', 'Altimeter setting down / up'], ['X', 'Restart engine (if it has quit)'],
+    ['[ / ]', 'Altimeter setting down / up'], ['X', 'Restart engine (if it has quit)'], ['Enter', 'Airliners: autopilot takeoff (TOGA) from the runway'],
   ] },
   { group: 'Airliner', rows: [
     ['G', 'Landing gear up / down'], ['Z (hold)', 'Speedbrake full while held'], [', / .', 'Speedbrake step in / out'],

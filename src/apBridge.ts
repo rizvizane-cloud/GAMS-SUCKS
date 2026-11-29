@@ -1,9 +1,10 @@
 /**
  * Seam between main.ts and the autopilot. main.ts only talks to `ApLike`; `createApBridge` returns the real autopilot
- * (src/autopilot) when it exists. Keeping this in one file lets the autopilot be developed and swapped in independently.
+ * (src/autopilot). `createNullAutopilot` is kept as an inert fallback for tests.
  */
 import type { AircraftId } from './aircraft/catalog';
 import type { AircraftState, AutopilotState, ControlInputs, FlightData } from './contract';
+import { createAutopilot } from './autopilot';
 
 export type ApAction =
   | 'apToggle' | 'athrToggle' | 'fdToggle' | 'hdgInc' | 'hdgDec' | 'altInc' | 'altDec' | 'spdInc' | 'spdDec'
@@ -43,6 +44,6 @@ export function createNullAutopilot(): ApLike {
   };
 }
 
-export function createApBridge(_id: AircraftId): ApLike {
-  return createNullAutopilot();
+export function createApBridge(id: AircraftId): ApLike {
+  return createAutopilot(id);
 }

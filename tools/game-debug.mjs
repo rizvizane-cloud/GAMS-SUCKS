@@ -16,7 +16,7 @@ try {
     await wait(s.wait ?? 40000);
     const info = await page.evaluate(() => {
       const g = window.__openSkies; const c = g.rig.camera;
-      return { mode: g.rig.mode, cam: c.position.toArray().map((v) => +v.toFixed(1)), plane: g.model.state.position, worldStats: g.world.stats?.() };
+      return { mode: g.rig.mode, cam: c.position.toArray().map((v) => +v.toFixed(1)), plane: g.model.state.position, ap: g.ap.state, ias: +(g.data.ias*1.944).toFixed(0), altFt: Math.round(g.data.altitudeMSL/0.3048), vs: Math.round(g.data.verticalSpeed*196.85), phase: g.phase, id: g.aircraftId, worldStats: g.world.stats?.() };
     });
     console.log(s.name, JSON.stringify(info));
     await page.screenshot({ path: `screenshots/${s.name}.png` });

@@ -10,7 +10,7 @@
 import { Heightfield, newLandcover, type Landcover } from './heightfield';
 import type { Settlement } from './settlements';
 import { AIRPORT_SPECS } from './airportLayout';
-import { pcgHash21, smoothstep } from './noise';
+import { pcgHash21 } from './noise';
 import { BLOCK_X, BLOCK_Z, STREET_HALF, ARTERIAL_HALF, ARTERIAL_EVERY, ROAD_PX, ROAD_PZ, ROAD_HALF, roadClass, roadWarpX, roadWarpZ } from './roads';
 
 export const CITY_REC = 12;
@@ -166,11 +166,7 @@ function block(hf: Heightfield, kx: number, kz: number, cx: number, cz: number, 
       rec(cx, gl, cz + 12, 0, 5, 20, 5, 0, r3, 2, 0.1);
     }
   }
-  void urban;
 }
-
-const hit = { x: 0, z: 0 };
-void hit;
 
 function toWorldX(n: number, z: number) { return n * ROAD_PX - (roadWarpX(0, z) - 0); }
 function toWorldZ(m: number, x: number) { return m * ROAD_PZ - (roadWarpZ(x, 0) - 0); }
@@ -195,10 +191,7 @@ function farmsteads(hf: Heightfield, x0: number, z0: number, cw: number, ch: num
       if (u > 0.05) continue;
       hf.landcover(x, z, g, hf.normalAt(x, z, { x: 0, y: 1, z: 0 }).y, lc2, 0);
       if (lc2.forest > 0.3 || lc2.farm < 0.3 || lc2.rock > 0.3) continue;
-      if (hf.lastRiver > 0.0) { /* heightAt above may have set lastRiver */ }
       const s = pcgHash21(n * 5, m * 3);
-      const rot = side > 0 ? 0 : Math.PI;
-      void rot;
       rec(x, g, z, 0, 11, 5.2, 8.5, 1, s, 3, 0.7, 1.5);                        // farmhouse
       rec(x + side * 20, hf.heightAt(x + side * 20, z + 6), z + 6, 0, 24, 7.5, 12, 1, s + 0.2, 4, 0.0, 1.5);   // barn
       rec(x + side * 12, hf.heightAt(x + side * 12, z - 14), z - 14, 0, 4.2, 15, 4.2, 0, s, 5, 0.0, 1);     // silo
@@ -243,6 +236,7 @@ function bridges(hf: Heightfield, x0: number, z0: number, cw: number, ch: number
 }
 
 function emitBridge(hf: Heightfield, n: number, axis: number, a: number, b: number, half: number, x0: number, z0: number, cw: number, ch: number) {
+  if (b - a > 150) return; // a road running along a river is not a bridge
   const pad = 26;
   const a2 = a - pad, b2 = b + pad;
   const mid = (a2 + b2) / 2, len = b2 - a2;
@@ -262,7 +256,6 @@ function emitBridge(hf: Heightfield, n: number, axis: number, a: number, b: numb
     const hg = hf.heightAt(px, pz);
     if (hg < level - 1.5) out.push(px, hg - 3, pz, rot, 2.2, level - hg + 3, half * 2 + 0.5, 0, 0.5, 5, 0, 0);
   }
-  void smoothstep;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -320,7 +313,6 @@ function pylonLines(hf: Heightfield, x0: number, z0: number, cw: number, ch: num
       if (skip) { prev = null; continue; }
       if (ok) {
         const sd = pcgHash21(k + A.id * 31, B.id * 17);
-        const f = 1.0;
         // two stages of four legs + girts + cross arms
         for (const [h0, h1, half] of [[0, 17, 2.7], [17, 29, 1.7], [29, 38, 0.9]] as const) {
           for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -333,7 +325,6 @@ function pylonLines(hf: Heightfield, x0: number, z0: number, cw: number, ch: num
         }
         out.push(x, g + 31, z, rotCross, 16, 0.5, 0.5, 0, sd, 6, 0, 0);   // lower cross arm
         out.push(x, g + 35.5, z, rotCross, 9, 0.5, 0.5, 0, sd, 6, 0, 0);  // top arm
-        void f;
       }
       // conductors from the previous pylon (belongs to the cell of the current pylon)
       if (ok && prev) {

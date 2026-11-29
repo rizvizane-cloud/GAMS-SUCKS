@@ -298,7 +298,6 @@ export class PostPipeline {
     this.reproj.multiplyMatrices(this.prevP, this.tmpM.multiplyMatrices(this.prevView, camera.matrixWorld));
 
     const depthTex = this.sceneRT!.depthTexture!;
-    const hw = this.mips.length ? this.mips[0].width : Math.max(1, W >> 1), hh = Math.max(1, H >> 1);
     const frame = this.frameIndex;
 
     // ---- AO ----
@@ -458,7 +457,6 @@ export class PostPipeline {
     this.histValid = useTaa;
     this.frameIndex++;
     this.snapNext = false;
-    void hw; void hh;
   }
 
   /** Shadow-filter noise offset to advance each frame (temporal accumulation of the IGN pattern). */

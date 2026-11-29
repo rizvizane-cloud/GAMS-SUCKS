@@ -27,7 +27,7 @@
  * All GLSL here is original; the chunk edits are string patches of three's own chunks and fail soft (a warning, plain three behaviour).
  */
 import {
-  Color, Material, ShaderChunk, ShaderMaterial, UniformsLib, Vector3, Vector4, IUniform,
+  Color, Material, ShaderChunk, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, IUniform,
 } from 'three';
 import { CASCADE_MARK, TILE_INSET_TEXELS } from './shadows';
 
@@ -294,13 +294,9 @@ export function registerShadowReceiver(material: Material): void {
   if (m.isShaderMaterial && !(m as unknown as { isRawShaderMaterial?: boolean }).isRawShaderMaterial) {
     let changed = false;
     if (!m.lights) { m.lights = true; changed = true; }
-    const lib = UniformsLib.lights as Record<string, IUniform>;
+    const lib = UniformsUtils.clone(UniformsLib.lights) as Record<string, IUniform>;
     for (const k in lib) {
-      if (m.uniforms[k] === undefined) {
-        const v = lib[k].value as unknown;
-        m.uniforms[k] = { value: v && typeof (v as { clone?: unknown }).clone === 'function' ? (v as { clone(): unknown }).clone() : v };
-        changed = true;
-      }
+      if (m.uniforms[k] === undefined) { m.uniforms[k] = lib[k]; changed = true; }
     }
     if (changed) m.needsUpdate = true;
   }

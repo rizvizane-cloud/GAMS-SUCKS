@@ -53,10 +53,10 @@ export interface GradeParams {
 }
 export const NEUTRAL_GRADE: GradeParams = { gain: [1, 1, 1], lift: [0, 0, 0], gamma: 1, saturation: 1, contrast: 1 };
 
-const GRADE_DAY: GradeParams = { gain: [1.0, 0.995, 0.975], lift: [0.000, 0.002, 0.006], gamma: 1.0, saturation: 1.10, contrast: 1.07 };
-const GRADE_GOLDEN: GradeParams = { gain: [1.05, 0.995, 0.92], lift: [0.012, 0.006, 0.020], gamma: 1.0, saturation: 1.14, contrast: 1.10 };
-const GRADE_TWILIGHT: GradeParams = { gain: [0.97, 0.995, 1.06], lift: [0.006, 0.007, 0.022], gamma: 1.02, saturation: 1.0, contrast: 1.05 };
-const GRADE_NIGHT: GradeParams = { gain: [0.90, 0.99, 1.14], lift: [0.003, 0.005, 0.016], gamma: 1.04, saturation: 0.80, contrast: 1.0 };
+const GRADE_DAY: GradeParams = { gain: [1.0, 0.995, 0.975], lift: [0.000, 0.001, 0.003], gamma: 1.0, saturation: 1.10, contrast: 1.07 };
+const GRADE_GOLDEN: GradeParams = { gain: [1.05, 0.995, 0.92], lift: [0.007, 0.003, 0.010], gamma: 1.0, saturation: 1.14, contrast: 1.10 };
+const GRADE_TWILIGHT: GradeParams = { gain: [0.97, 0.995, 1.06], lift: [0.002, 0.003, 0.008], gamma: 1.02, saturation: 1.0, contrast: 1.05 };
+const GRADE_NIGHT: GradeParams = { gain: [0.90, 0.99, 1.14], lift: [0.0006, 0.0010, 0.0035], gamma: 1.02, saturation: 0.80, contrast: 1.0 };
 
 function mixGrade(a: GradeParams, b: GradeParams, t: number): GradeParams {
   return {

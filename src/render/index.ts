@@ -31,14 +31,34 @@
  * the live sky, standard materials pick it up automatically) with `sky.hemiLight` as fallback. Custom ShaderMaterials should read
  * `fog`, `sky.sunDirection`, `sky.sunLight.color` and may sample `sky.clouds.shadowMap` / call `sky.clouds.shadowAt(x, z)`.
  * Depth: reversed-Z + float depth (or logarithmic fallback): custom shaders must use the standard `projectionMatrix`.
+ *
+ * GRAPHICS UPGRADE (fx) - everything below is additive, the calls above are unchanged:
+ *   renderer:  setPostEffects({ ao, aa:'taa'|'none', godRays, lensFlare, chromatic, dof, grade, sharpen, autoExposure, exposureBias, bloom, vignette,
+ *              grain, toneMapping:'filmic'|'aces'|'agx', aoRadius, reset }), getPostEffects(), setInteriorFocus({distance, range, strength}|null),
+ *              setInsideAircraft(bool) (windscreen rain droplets + interior exposure), setDynamicResolution({targetMs, min, max, enabled}),
+ *              snapAdaptation(), setTimeStep(dt|null), postStats(); quality presets now also set cascades / shadow taps / AO / rays / particles.
+ *   shadows:   `sky.sunLight` carries 4 concentric cascades (radius * 4^k around `sky.shadowFocus`, texel-snapped, soft PCF, receiver-plane bias).
+ *              Custom ShaderMaterials: `scene.userData.registerShadowReceiver(material)`; contract + GLSL snippets in shaderPatch.ts.
+ *   weather:   `sky.setWeather({ preset?: 'clear'|'scattered'|'overcast'|'rain'|'storm'|'fog', rain?, fog?, cover?, wind?: {x, z}, snow? })`,
+ *              `sky.getWeather()`, `sky.weather.snap()/flash()`; `scene.userData.wetness` = shared `{ value }` uniform (0..1) for wet-surface looks;
+ *              `scene.userData.registerWetSurface(material)`; `sky.groundElevation` (ground-fog base, default 120 m).
+ *   fog:       the scene's FogExp2 is now integrated over an exponential height profile (+ ground-fog bank + sun-side glow) by the standard fog chunks.
+ *   materials: addDetailNormal, createClearcoatPaint, addSpecularOcclusion, makeWettable, createEmissiveLight, updateNightGlow (materials.ts).
  */
 /**
  * Render module public API (see docs/ARCHITECTURE.md). Everything is procedural: no image/model/font assets.
  */
 export { createRenderer, QUALITY_PRESETS } from './renderer';
-export type { RendererHandle, QualityLevel } from './renderer';
+export type { RendererHandle, QualityLevel, PostEffectOptions, InteriorFocus, DynamicResolutionOptions, RendererOptions } from './renderer';
+export type { PostSettings } from './postfx/pipeline';
 export { createSky, snapToTexel } from './sky';
 export type { Sky } from './sky';
+export { WEATHER_PRESETS } from './weather';
+export type { WeatherParams, WeatherPreset, WeatherState } from './weather';
+export { registerShadowReceiver, registerWetSurface, SHADOW_RECEIVER_FRAG, SHADOW_RECEIVER_VERT, SHADOW_RECEIVER_VERT_PARS } from './shaderPatch';
+export {
+  addDetailNormal, createClearcoatPaint, addSpecularOcclusion, makeWettable, createEmissiveLight, updateNightGlow,
+} from './materials';
 export { buildAircraft, PANEL_ASPECT } from './aircraft';
 export type { AircraftModel } from './aircraft';
 export { PANEL_WIDTH_M, PANEL_HEIGHT_M, EYE_POINT } from './cockpit';

@@ -263,5 +263,5 @@ export function vSpeedHint(info: AircraftInfo, d: FlightData, s: AircraftState):
   if (!s.onGround && (s.gear ?? 1) > 0.9 && aglFt < 3000 && s.flapsActual > 0.3) return `Vref ${info.vref}  Vfe ${info.vfe}`;
   if (s.onGround) return `Vref ${info.vref}`;
   const l = speedLimits(info, d);
-  return `VLS ${l.vls}  VS ${l.vs}  VMO ${l.vmo}` + (l.mmo ? `  MMO .${Math.round(l.mmo * 100)}` : '');
+  return `VLS ${Math.round(l.vls)}  VS ${Math.round(l.vs)}  VMO ${Math.round(l.vmo)}` + (l.mmo ? `  MMO .${Math.round(l.mmo * 100)}` : '');
 }

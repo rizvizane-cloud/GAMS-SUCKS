@@ -3,6 +3,7 @@
 // Every new API is feature-detected so the same page also renders the "before" pipeline.
 import * as THREE from 'three';
 import { createRenderer, createSky } from '../src/render/index';
+import { createClearcoatPaint, makeWettable, addSpecularOcclusion } from '../src/render/materials';
 import { GLSL_SHADOW_FRAG, GLSL_SHADOW_VERT, GLSL_SHADOW_VERT_PARS } from '../src/world/glslCommon';
 
 const params = new URLSearchParams(location.search);
@@ -63,8 +64,8 @@ apron.rotation.x = -Math.PI / 2; apron.position.set(150, 0.1, -120); apron.recei
 // ---- airliner stand-in (58 m long, 52 m span) ----
 function airliner(): THREE.Group {
   const g = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0xe9ecef, roughness: 0.38, metalness: 0.0, clearcoat: 0.8, clearcoatRoughness: 0.12 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.6, metalness: 0.2 });
+  const paint = params.get('cc') === '0' ? new THREE.MeshPhysicalMaterial({ color: 0xe9ecef, roughness: 0.38, metalness: 0.0, clearcoat: 0.8, clearcoatRoughness: 0.12 }) : makeWettable(createClearcoatPaint(0xe9ecef, { roughness: 0.34, peel: 0.15 }), { darken: 0.2, gloss: 0.7 });
+  const dark = addSpecularOcclusion(new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.6, metalness: 0.2 }), 0.7);
   const metal = new THREE.MeshStandardMaterial({ color: 0x9fa4aa, roughness: 0.35, metalness: 1 });
   const mk = (geo: THREE.BufferGeometry, m: THREE.Material, p: number[] = [0, 0, 0], r: number[] = [0, 0, 0]) => { const o = new THREE.Mesh(geo, m); o.position.set(p[0], p[1], p[2]); o.rotation.set(r[0], r[1], r[2]); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
   const fus = new THREE.CapsuleGeometry(2.0, 46, 12, 28); fus.rotateX(Math.PI / 2);
@@ -202,6 +203,10 @@ if (params.get('inside') === '1') {
   cockpit.quaternion.copy(camera.quaternion);
   if (params.get('focus')) R.setInteriorFocus?.({ distance: num('focus', 0.9), range: num('frange', 0.5), strength: num('fstr', 1) });
 }
+(sky as any).groundElevation = 0;
+R.setTimeStep?.(1 / 30);
+R.snapAdaptation?.();
+if (params.get('snow')) sky.setWeather?.({ ...(params.get('w') ? { preset: params.get('w') } : {}), rain: num('rain', 0.6), snow: true });
 if (params.get('dyn')) R.setDynamicResolution?.({ targetMs: num('dyn', 16.7), enabled: true });
 sky.shadowFocus = plane.position.clone().add(new THREE.Vector3(0, 3, 0));
 sky.shadowRadius = num('sr', 45);

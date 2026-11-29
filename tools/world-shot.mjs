@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const PORT = +(process.env.PORT || 5217);
+const PORT = +(process.env.PORT || 5305);
 const W = +(process.env.W || 1024), H = +(process.env.H || 576);
 
 const SHOTS = {
@@ -32,7 +32,11 @@ const SHOTS = {
   terminal_night: 'x=600&z=140&agl=14&yaw=80&pitch=-3&sun=-12&saz=210&exp=2.0',
   city_day: 'x=16920&z=-2400&agl=600&yaw=0&pitch=-14&sun=40&saz=160',
   city_night: 'x=16920&z=-2400&agl=600&yaw=0&pitch=-14&sun=-12&saz=160&exp=2.0',
-  city_street: 'x=16700&z=-3000&agl=25&yaw=10&pitch=-2&sun=35&saz=150',
+  city_street: 'x=16640&z=-2880&agl=6&yaw=0&pitch=2&sun=35&saz=150',
+  jet_close: 'x=640&z=130&agl=5&yaw=-8&pitch=3&sun=32&saz=210',
+  carpark: 'x=830&z=-60&agl=45&yaw=250&pitch=-18&sun=32&saz=210',
+  pylons: 'x=1800&z=11900&agl=35&yaw=-82&pitch=-2&sun=35&saz=150',
+  farmstead: 'x=2400&z=2930&agl=22&yaw=-20&pitch=-4&sun=35&saz=150',
   country_300: 'x=6000&z=8000&agl=300&yaw=25&pitch=-12&sun=35&saz=140',
   country_3000: 'x=8000&z=12000&agl=3000&yaw=20&pitch=-20&sun=40&saz=140',
   mountains_low: 'x=9000&y=3600&z=-14000&yaw=-20&pitch=-14&sun=8&saz=100&fog=0.000028',
@@ -44,7 +48,7 @@ const SHOTS = {
 
 };
 
-const vite = spawn('npx', ['vite', '--config', 'tools/world-vite.config.mjs', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+const vite = spawn('npx', ['vite', '--config', 'tools/world-vite.config.mjs', '--port', String(PORT), '--strictPort', '--bypass-lock'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let ready = false;
 vite.stdout.on('data', (d) => { if (String(d).includes('Local')) ready = true; });
 vite.stderr.on('data', (d) => process.stderr.write(d));

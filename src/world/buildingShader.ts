@@ -186,7 +186,7 @@ void main(){
     if (mat == 1) { rough = mix(0.5, 0.06, wf); f0 = mix(0.04, 0.08, wf); metal = 0.0; }
     else rough = mix(rough, 0.08, wf);
     emis += emCol * lum * lit * wf * 1.4;
-    emis += emCol * litFrac * avgWin * aa * uLights * 0.22 * (0.6 + 0.8 * r2) * step(0.5, 1.0 - float(mat >= 5));
+    emis += emCol * litFrac * avgWin * aa * uLights * 0.075 * (0.6 + 0.8 * r2) * step(0.5, 1.0 - float(mat >= 5));
     albedo += gcol * wf * 0.0;
     // grime near the ground, rain streaks
     albedo *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 3.0, yy));

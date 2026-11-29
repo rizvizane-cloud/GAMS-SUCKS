@@ -93,6 +93,8 @@ let parkingBrake = false;
 let lastSel: StartSelection = { aircraft: DEFAULT_AIRCRAFT, startMode: 'runway' };
 let insideNow = false;
 let listenerNow = '';
+let apWas = { ap: false, athr: false };
+let apLastControls: ControlInputs = { ...DEFAULT_CONTROLS };
 
 // ---- small on-screen message ----
 const toastEl = document.createElement('div');
@@ -275,6 +277,9 @@ input.onAction((a: Action) => {
 
 // Engine restart (no starter input in the contract): X key.
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Enter' && phase === 'flying' && isAirliner(aircraftId) && model.state.onGround && AIRCRAFT_CATALOG[aircraftId].autopilot) {
+    parkingBrake = false; ap.engageTakeoff(); toast('TOGA: autopilot takeoff. Gear up after positive climb (G).', 5000); return;
+  }
   if (e.code === 'KeyX' && phase === 'flying' && !model.state.engineRunning && controls.mixture > 0.2) model.startEngine?.();
 });
 
@@ -295,7 +300,7 @@ const bootId = isAircraftId(params.get('ac')) ? (params.get('ac') as AircraftId)
 const bootMode = ((): StartMode => { const s = params.get('start'); return s === 'cruise' || s === 'approach' ? s : 'runway'; })();
 loadAircraft(bootId);
 data = model.flightData(terrain);
-spawn(bootMode === 'approach' ? 'runway' : bootMode === 'cruise' ? 'runway' : 'runway'); // title backdrop: parked on the runway
+spawn('runway'); // title backdrop: parked on the runway
 toastEl.style.opacity = '0';
 if (params.get('auto') === '1') startFlight({ aircraft: bootId, startMode: bootMode });
 else { menu.setSelection({ aircraft: bootId, startMode: bootMode }); menu.show('title'); }
@@ -315,7 +320,17 @@ function frame(now: number): void {
     controls = input.poll(dt);
     if (parkingBrake) { controls.brakes = 1; if (controls.throttle > 0.3) { parkingBrake = false; toast('Parking brake released.', 2500); } }
     s.autopilot = ap.state;
-    controls = ap.update(dt, data, s, controls, { runways });
+    const pilotControls = controls;
+    controls = ap.update(dt, data, s, pilotControls, { runways });
+    // When the autopilot / autothrottle switch off, leave the throttle lever and trim where they were being driven.
+    if ((apWas.ap && !ap.state.ap) || (apWas.athr && !ap.state.athr)) {
+      const c = apLastControls;
+      input.reset({ throttle: c.throttle, mixture: c.mixture, elevatorTrim: c.elevatorTrim, flaps: c.flaps, gear: c.gear,
+        speedbrake: c.speedbrake, speedbrakeArmed: c.speedbrakeArmed, autobrake: c.autobrake, engineCut: c.engineCut });
+      controls = { ...pilotControls, throttle: c.throttle, elevatorTrim: c.elevatorTrim };
+    }
+    apWas = { ap: ap.state.ap, athr: ap.state.athr };
+    apLastControls = controls;
     acc += dt;
     while (acc >= STEP) {
       wind = windModel.sample(STEP, data.tas, data.altitudeAGL);

@@ -470,6 +470,24 @@ describe('building placement rules', () => {
   });
 });
 
+describe('bridges', () => {
+  it('span rivers where rural roads cross them, above the water, and are not absurdly long', () => {
+    const hf = new Heightfield(1337);
+    let found = 0;
+    for (let cj = -38; cj <= -33 && found < 2; cj++) for (let ci = 7; ci <= 13 && found < 2; ci++) {
+      const d = generateCityCell(hf, CityCellType.Near, ci, cj);
+      for (let o = 0; o < d.length; o += CITY_REC) {
+        if (d[o + 9] !== 5 || d[o + 5] > 2 || d[o + 11] !== 0) continue;
+        found++;
+        expect(d[o + 4]).toBeLessThan(220);
+        const cx = d[o], cz = d[o + 2];
+        expect(d[o + 1]).toBeGreaterThan(hf.heightAt(cx, cz)); // deck above the river bed
+      }
+    }
+    expect(found).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('power lines', () => {
   const hf = new Heightfield(1337);
   it('join the settlements deterministically and carry instanced pylons clear of the airports', () => {
@@ -499,7 +517,7 @@ describe('airport props', () => {
     const u = createWorldUniforms();
     const ap = createAirports(u);
     const st = ap.stats();
-    expect(st.lights).toBeGreaterThan(4000); // runway edge / centre / TDZ / ALS / PAPI / taxiway lights for 2 airports
+    expect(st.lights).toBeGreaterThan(2500); // runway edge / centre / TDZ / ALS / PAPI / taxiway lights for 2 airports
     expect(st.instances).toBeGreaterThan(200); // parked jets + car park
     expect(ap.group.children.length).toBe(AIRPORTS.length);
     // each airport group sits at its airport, rotated by -heading

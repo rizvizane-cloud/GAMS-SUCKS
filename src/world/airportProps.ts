@@ -116,8 +116,6 @@ function sign(m: Mesher, x: number, z: number, yaw: number, kind: number) {
   const cols: V3[] = [[1.0, 0.78, 0.04], [0.85, 0.05, 0.04], [0.05, 0.05, 0.06]];
   const col = cols[kind % 3];
   m.obox(x, 0, z, 0.2, 0.9, 0.2, yaw, [0.4, 0.4, 0.4], 7, 7);
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  void c; void s;
   m.obox(x, 0.9, z, 3.0, 1.05, 0.16, yaw, col, 11, 11);
 }
 

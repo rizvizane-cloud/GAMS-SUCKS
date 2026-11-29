@@ -73,7 +73,7 @@ void main(){
     // underside: ambient-lit grey, darker where thick, ragged brighter patches where thin; sun leaks through with a forward lobe
     float glow = pow(max(mu, 0.0), 6.0) * thin * 0.35 + pow(max(mu, 0.0), 40.0) * thin * 1.1;
     float lightK = mix(1.55, 0.38, smoothstep(0.08, 0.95, thick)) * (0.82 + 0.36 * fineN);
-    col = amb * lightK * (1.0 - 0.5 * uDark) + uSunColor * 0.05 * (0.3 + glow) * (1.0 - uDark);
+    col = amb * lightK * (1.0 - 0.72 * uDark) + uSunColor * 0.05 * (0.3 + glow) * (1.0 - uDark);
   } else {
     col = uSunColor * 0.085 * (1.0 - 0.35 * d) * (1.0 - 0.5 * uDark) * (0.88 + 0.24 * fineN) + amb * 1.25;
   }

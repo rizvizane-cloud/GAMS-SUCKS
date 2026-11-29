@@ -221,9 +221,9 @@ export class Heightfield {
         const rw = smoothstep(3200, 8000, rE) * (1 - smoothstep(550, 1250, h));
         const k = rv * rv * (3 - 2 * rv) * rw;
         if (h > bed) h = mix(h, bed, k);
-        const ch = (1 - smoothstep(0.0009, 0.0030, riv)) * smoothstep(0.55, 0.95, k);
+        const ch = (1 - smoothstep(0.0016, 0.0052, riv)) * smoothstep(0.55, 0.95, k);
         if (ch > 0) {
-          h -= 3.2 * ch;
+          h -= 3.6 * ch;
           this.lastRiver = ch;
         }
       }

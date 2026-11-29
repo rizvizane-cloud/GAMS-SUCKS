@@ -229,7 +229,7 @@ export function createSky(scene: Scene): Sky {
       sky.moonDirection.set(st.moonDir[0], st.moonDir[1], st.moonDir[2]);
       const sunElev = st.sunElevation;
       const dayW = Math.min(1, Math.max(0, (sunElev + 0.05) / 0.3));        // how much daylight there is to be diffused
-      const flash = weather.flashLevel;
+      const flash = weather.flashLevel * (1 - 0.65 * dayW);                 // lightning matters little in bright daylight
 
       // dome uniforms
       (uniforms.uSunDir.value as Vector3).copy(sky.sunDirection);
@@ -249,7 +249,7 @@ export function createSky(scene: Scene): Sky {
 
       // key light (dimmed by an overcast deck; shadows soften with it)
       const keyDir = _keyDir.set(st.keyDir[0], st.keyDir[1], st.keyDir[2]).normalize();
-      const dim = 1 - 0.5 * (weather.active ? w.darken : 0) * dayW;        // thick storm cloud also swallows diffuse light
+      const dim = 1 - 0.62 * (weather.active ? w.darken : 0) * dayW;        // thick storm cloud also swallows diffuse light
       const sunDim = (1 - 0.9 * oc) * dim;
       sunLight.color.setRGB(st.keyColor[0] * sunDim, st.keyColor[1] * sunDim, st.keyColor[2] * sunDim);
       sunLight.intensity = 1;

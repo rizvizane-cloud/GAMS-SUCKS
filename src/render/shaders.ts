@@ -176,20 +176,20 @@ vec3 stars(vec3 d, float pix){
   float horizonTw = 0.2 + 0.5 * (1.0 - clamp(d.y * 2.5, 0.0, 1.0));
   // three layers: a few bright stars, many medium ones, a dense faint carpet
   for (int layer = 0; layer < 3; layer++){
-    float sc = layer == 0 ? 34.0 : layer == 1 ? 82.0 : 190.0;
-    float density = layer == 0 ? 0.10 : layer == 1 ? 0.20 : 0.40;
+    float sc = layer == 0 ? 34.0 : layer == 1 ? 70.0 : 125.0;
+    float density = layer == 0 ? 0.10 : layer == 1 ? 0.14 : 0.36;
     vec3 p = sd * sc; vec3 cell = floor(p); vec3 fp = fract(p);
     vec3 r = h33(cell + float(layer) * 17.0);
     float present = step(1.0 - density, r.x);
     vec3 pos = 0.25 + 0.5 * h33(cell + 91.7);
     float dist = length(fp - pos);
     float mag = pow(h31(cell + 5.0), layer == 0 ? 2.2 : layer == 1 ? 4.0 : 6.0);
-    float rad = clamp(max(pix * sc * 0.75, 0.016) * (1.0 + 1.4 * mag * float(2 - layer)), 0.0, 0.085);
-    float cut = 1.0 - smoothstep(0.10, 0.23, dist);                  // keep every star inside its own cell (no square sprites)
+    float rad = clamp(max(pix * sc * 0.6, 0.02) * (1.0 + 1.2 * mag * float(2 - layer)), 0.0, 0.12);
+    float cut = 1.0 - smoothstep(0.15, 0.245, dist);                  // keep every star inside its own cell (no square sprites)
     float core = exp(-dist * dist / (rad * rad));
     float halo = (layer == 0 ? 0.08 : 0.025) * mag * rad / (dist + rad * 1.5) * cut;
     float tw = 1.0 - horizonTw * (0.5 + 0.5 * sin(uTime * (1.5 + 5.0 * r.y) + r.z * 40.0)) * (0.4 + 0.6 * h31(cell));
-    float lum = (0.05 + 1.1 * mag) * (layer == 0 ? 0.11 : layer == 1 ? 0.05 : 0.024);
+    float lum = (0.06 + 1.1 * mag) * (layer == 0 ? 0.10 : layer == 1 ? 0.055 : 0.032);
     col += present * (core + halo) * lum * tw * starTint(h31(cell + 33.0));
   }
   // Milky Way: bright band with a warm bulge, mottled by clumps and cut by dust lanes
@@ -248,18 +248,18 @@ vec3 cirrus(vec3 rd, vec3 sky, vec3 T){
   vec2 th = raySphere(r0, rd.y, RE + HC);
   float t = th.y > 0.0 ? th.y : (HC - uCamH) / rd.y;
   vec2 hit = uCamXZ + rd.xz * t;
-  vec2 p = hit / 15000.0 + uWind;
+  vec2 p = hit / 9000.0 + uWind;
   vec2 dpx = fwidth(p);
-  float pix = max(dpx.x, dpx.y) * 2.5;           // noise-domain size of a pixel
+  float pix = max(dpx.x, dpx.y) * 1.6;           // noise-domain size of a pixel
   const vec2 W = vec2(0.9397, 0.3420);
-  vec2 q = vec2(dot(p, W) * 0.62, dot(p, vec2(-W.y, W.x)) * 1.35);
+  vec2 q = vec2(dot(p, W) * 0.45, dot(p, vec2(-W.y, W.x)) * 1.6);
   float wa = 0.5 * (1.0 - smoothstep(0.4, 2.4, pix));
   float warp = fbm2(p * 0.55 + 3.0, 3) * wa;
   q += warp * vec2(1.5, 0.5);
   // fbm with explicit per-octave fading by pixel footprint
   float n = 0.0, nw = 0.0, a = 0.5, f = 1.3; vec2 qq = q;
   for (int i = 0; i < 5; i++){
-    float fade = 1.0 - smoothstep(0.55, 1.9, pix * f);
+    float fade = 1.0 - smoothstep(0.45, 1.5, pix * f);
     n += a * fade * vnoise2(qq * f); nw += a * fade; a *= 0.52; f *= 2.05;
   }
   n = nw > 0.0 ? n / nw : 0.5;
@@ -267,7 +267,7 @@ vec3 cirrus(vec3 rd, vec3 sky, vec3 T){
   { float fade = 1.0 - smoothstep(0.5, 1.9, pix * 9.0); fine = mix(0.5, vnoise2(vec2(q.x * 3.0, q.y * 8.0)), fade); }
   float cov = mix(0.62, 0.38, uCirrusCover);
   float d = smoothstep(cov, cov + 0.28, n * 0.82 + fine * 0.22);
-  float fade = smoothstep(0.03, 0.30, rd.y) * (1.0 - smoothstep(1.2, 4.0, pix));
+  float fade = smoothstep(0.03, 0.30, rd.y) * (1.0 - smoothstep(1.0, 3.0, pix));
   float aa = d * fade * 0.62 * (1.0 - 0.8 * uOvercast);
   float mu = dot(rd, uSunDir);
   float phase = 0.25 + 1.8 * pow(max(mu, 0.0), 9.0) + 0.5 * exp(-4.0 * (1.0 - mu));

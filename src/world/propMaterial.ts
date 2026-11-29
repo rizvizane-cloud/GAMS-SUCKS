@@ -176,7 +176,7 @@ void main(){
     albedo = mix(tint, vec3(0.12, 0.12, 0.13), mull);
     rough = mix(0.03, 0.45, mull); f0 = mix(0.06, 0.04, mull); metal = mull * 0.4;
     float lit = step(0.28, hash21_(cid + 37.0)) * (0.5 + 0.5 * hash21_(cid + 3.0));
-    emis = (1.0 - mull) * lit * mix(vec3(1.0, 0.78, 0.45), vec3(0.8, 0.9, 1.0), step(0.8, hash21_(cid + 9.0))) * 0.75 * lights;
+    emis = (1.0 - mull) * lit * mix(vec3(1.0, 0.78, 0.45), vec3(0.8, 0.9, 1.0), step(0.8, hash21_(cid + 9.0))) * 0.4 * lights;
   } else if (id == 14) {               // car body
     albedo = vInst * (0.6 + 0.4 * n1);
     rough = 0.25; f0 = 0.05; metal = 0.3;

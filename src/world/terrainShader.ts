@@ -375,6 +375,7 @@ void urbanGround_(vec2 p, float urban, float core, float pw, float dist, inout S
   ground = mix(ground, asphalt, road);
   float um = smoothstep(0.06, 0.35, urban);
   s.albedo = mix(s.albedo, ground, um);
+  if (indus && uLights > 0.01) s.emis += lot * vec3(1.0, 0.8, 0.55) * 0.3 * uLights * um * (1.0 - road);
   s.rough = mix(s.rough, mix(0.9, 0.8, road), um);
   s.wet = max(s.wet, road * um);
   streetCov = road * um;
@@ -598,6 +599,14 @@ void main(){
     // tractor lines (tramlines)
     float tram = 1.0 - smoothstep(0.05, 0.05 + pw, abs(fract((ori > 0.5 ? P.x : P.z) / 24.0) - 0.5) * 24.0 - 11.8);
     crop *= 1.0 - 0.15 * tram * (1.0 - smoothstep(40.0, 400.0, dist)) * (1.0 - isPlough);
+    // machinery stripes (mowing / drilling / ploughing lines), visible out to a km or two
+    {
+      float wl = (ori > 0.5 ? 1.0 : 1.0) * mix(9.0, 26.0, fh2);
+      float across = ori > 0.5 ? P.x : P.z;
+      float st = sin(across * 6.2831853 / wl + fh3 * 30.0);
+      float aaS = 1.0 - smoothstep(0.1 * wl, 0.45 * wl, pw);
+      crop *= 1.0 + (0.07 + 0.07 * isPlough) * st * aaS;
+    }
     crop *= 0.82 + 0.36 * mix(nM.x, stA, 0.5);
     crop *= mix(1.0, 0.65 + 0.7 * nG.x, fineW * 0.8);
     float hedge = 1.0 - smoothstep(1.2, 3.4 + 1.6 * nM.x, bd);
@@ -746,7 +755,7 @@ void main(){
     albedo *= mix(1.0, 0.58, wetK);
     rough = mix(rough, rough * 0.35 + 0.04, wetK * (0.5 + 0.5 * max(s.wet, 0.4)));
     float flatN = smoothstep(0.996, 0.9995, Ng.y);
-    float pud = wetG * flatN * smoothstep(0.55, 0.72, nM.x * 0.7 + nS.x * 0.3) * (1.0 - smoothstep(300.0, 1500.0, dist));
+    float pud = wetG * flatN * smoothstep(0.62, 0.78, nM.x * 0.7 + nS.x * 0.3) * (1.0 - smoothstep(300.0, 1500.0, dist)) * (0.35 + 0.65 * (1.0 - bw.x));
     pud = max(pud, wetG * max(pave, streetCov) * flatN * smoothstep(0.7, 0.95, noise2_(P.xz * 0.12)) * 0.8);
     albedo = mix(albedo, albedo * 0.5, pud);
     rough = mix(rough, 0.03, pud);
