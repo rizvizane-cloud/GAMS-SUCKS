@@ -111,7 +111,7 @@ export class InteriorLighting {
     this.night = night;
     const invExp = 1 / Math.min(40, Math.max(0.05, exposure));
     const lvl = this.manual ? this.level : this.level * (1 - 0.75 * night);
-    const lamp = 0.30 + 0.50 * lvl;                // display-referred ambient from the cabin lamps
+    const lamp = 0.24 + 0.42 * lvl;                // display-referred ambient from the cabin lamps
     this.fill.value.setRGB(1.0, 0.955, 0.88).multiplyScalar(lamp * invExp);
     const flood = 0.55 + 0.45 * night;
     for (const e of this.emissives) {

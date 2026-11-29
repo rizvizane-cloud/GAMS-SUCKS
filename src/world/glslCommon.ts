@@ -145,6 +145,17 @@ vec3 shadePBR_(vec3 albedo, vec3 N, vec3 V, float rough, float f0, float occ, fl
 }
 `;
 
+/** Cloud ground-shadow only (for materials that do not receive the key light's shadow map). */
+export const GLSL_CLOUD_SHADOW = /* glsl */ `
+float cloudShadow_(vec2 worldXZ){
+  if (uCloudHalf <= 0.0) return 1.0;
+  vec2 uv = (worldXZ - uCloudCenter) / (2.0 * uCloudHalf) + 0.5;
+  vec2 e = min(uv, 1.0 - uv);
+  float edge = smoothstep(0.0, 0.08, min(e.x, e.y));
+  return mix(1.0, texture2D(uCloudMap, uv).r, edge);
+}
+`;
+
 /** Requires <common> to be included first (PI, PI2). Receives the key DirectionalLight shadow map + cloud shadows. */
 export const GLSL_SHADOW_FRAG = /* glsl */ `
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0

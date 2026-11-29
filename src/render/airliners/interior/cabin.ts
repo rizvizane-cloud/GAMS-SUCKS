@@ -22,8 +22,8 @@ export interface CabinRig {
 }
 
 const COL = {
-  wall: 0xdad5cb, wallLow: 0xb5afa4, ceil: 0xece9e2, bin: 0xe3dfd6, binUnder: 0xf1eee6, reveal: 0xe9e6df, shadeFrame: 0xcfcac0,
-  carpetAisle: 0x6a7388, carpetSeat: 0x4a5266, seatEco: 0x2f4f86, seatPrem: 0x6a2c3a, seatHead: 0xe2e4ea, seatFrame: 0x2b2d31, arm: 0x383a3f, tray: 0xcdd0d5,
+  wall: 0xc9c3b7, wallLow: 0xa39d92, ceil: 0xdedbd3, bin: 0xd2cec4, binUnder: 0xe0dcd2, reveal: 0xdcd9d1, shadeFrame: 0xcfcac0,
+  carpetAisle: 0x6a7388, carpetSeat: 0x4a5266, seatEco: 0x2f4f86, seatPrem: 0x6a2c3a, seatHead: 0xc9ccd4, seatFrame: 0x2b2d31, arm: 0x383a3f, tray: 0xcdd0d5,
   galley: 0xc7cad0, galleyDark: 0x80858d, door: 0xbbb6ab, curtain: 0x23366b, curtainPrem: 0x5b2432,
 };
 

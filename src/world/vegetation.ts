@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { GenPool } from './genPool';
 import { buildBroadleaf, buildConifer, buildPine, buildRock, buildShrub, buildSlender } from './vegGeometry';
 import { CELL_FAR, CELL_TREE, CELL_UNDER, CellType, VEG_REC } from './vegGen';
-import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING } from './glslCommon';
+import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING, GLSL_CLOUD_SHADOW } from './glslCommon';
 import { sharedUniforms, type WorldUniforms } from './uniforms';
 
 const R_TREES = 1750; // tier A cell radius
@@ -102,6 +102,7 @@ const nearFrag = /* glsl */ `
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
+${GLSL_CLOUD_SHADOW}
 ${SEASON}
 uniform float uRough;
 uniform float uBroad;
@@ -185,6 +186,7 @@ const bbFrag = /* glsl */ `
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
+${GLSL_CLOUD_SHADOW}
 ${SEASON}
 uniform float uKind;   // 0 conifer, 1 broadleaf
 varying vec2 vUv;

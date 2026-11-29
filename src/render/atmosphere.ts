@@ -97,6 +97,19 @@ export function transmittanceToward(h: number, dir: V3): V3 {
   return [Math.exp(-od[0]) * vis, Math.exp(-od[1]) * vis, Math.exp(-od[2]) * vis];
 }
 
+/** Multiple-scattering stand-in (see SKY_FRAG): isotropic re-integration with a less attenuated light path. Must match the GLSL constants. */
+export const MS_GAIN = 0.26;
+export const MS_PATH = 0.30;
+
+/** Fraction of the sun disc visible from radius rp when the sun's cosine there is muL (soft planet-shadow edge). Twin of sunVisibility() in GLSL. */
+export function sunVisibility(rp: number, muL: number): number {
+  if (muL >= 0) return 1;
+  const tca = -rp * muL;
+  const dmin = rp * Math.sqrt(Math.max(1 - muL * muL, 0));
+  const w = 0.0046 * tca + 40;
+  return smoothstep(ATMO.RE - w, ATMO.RE + w, dmin);
+}
+
 /** CPU twin of the GPU sky shader's atmosphere integral (without sun disc / stars / clouds). */
 export function scatterCPU(h: number, dir: V3, sun: V3, nView = 20, nLight = 8): ScatterResult {
   const r0 = ATMO.RE + Math.max(h, 1);
@@ -109,7 +122,7 @@ export function scatterCPU(h: number, dir: V3, sun: V3, nView = 20, nLight = 8):
   const muS = dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2];
   const pR = rayleighPhaseMS(muS), pM = miePhase(muS);
   let odR = 0, odM = 0, odO = 0;
-  const sR: V3 = [0, 0, 0], sM: V3 = [0, 0, 0];
+  const sR: V3 = [0, 0, 0], sM: V3 = [0, 0, 0], msR: V3 = [0, 0, 0], msM: V3 = [0, 0, 0];
   let prevT = 0;
   for (let i = 0; i < nView; i++) {
     const s = (i + 0.5) / nView;
@@ -126,21 +139,25 @@ export function scatterCPU(h: number, dir: V3, sun: V3, nView = 20, nLight = 8):
     // position components: p = ro + rd*t ; mu_sun at p = dot(p, sun)/rp ; ro = (0, r0, 0)
     const pdotS = r0 * sun[1] + t * muS;
     const muL = pdotS / rp;
-    const lt = raySphere(rp, muL, ATMO.RE);
-    if (lt && lt[0] > 0) continue; // in planet shadow
+    const vis = sunVisibility(rp, muL);
+    if (vis <= 0) continue; // in planet shadow
     const la = raySphere(rp, muL, RA);
     if (!la) continue;
     const lod = opticalDepth(rp, muL, la[1], nLight);
     for (let k = 0; k < 3; k++) {
-      const tau = ATMO.betaR[k] * odR + ATMO.betaMext * odM + ATMO.betaO[k] * odO + lod[k];
-      const a = Math.exp(-tau);
-      sR[k] += dR * a;
-      sM[k] += dM * a;
+      const tauV = ATMO.betaR[k] * odR + ATMO.betaMext * odM + ATMO.betaO[k] * odO;
+      const a = Math.exp(-(tauV + lod[k]));
+      sR[k] += dR * vis * a;
+      sM[k] += dM * vis * a;
+      const aMS = Math.exp(-(tauV + lod[k] * MS_PATH));
+      msR[k] += dR * vis * aMS;
+      msM[k] += dM * vis * aMS;
     }
   }
   const L: V3 = [0, 0, 0], T: V3 = [0, 0, 0];
   for (let k = 0; k < 3; k++) {
-    L[k] = ATMO.sunE * (sR[k] * ATMO.betaR[k] * pR + sM[k] * ATMO.betaM * pM);
+    L[k] = ATMO.sunE * (sR[k] * ATMO.betaR[k] * pR + sM[k] * ATMO.betaM * pM)
+      + ATMO.sunE * MS_GAIN * (msR[k] * ATMO.betaR[k] + msM[k] * ATMO.betaM * 0.5) / (4 * Math.PI);
     T[k] = Math.exp(-(ATMO.betaR[k] * odR + ATMO.betaMext * odM + ATMO.betaO[k] * odO));
   }
   return { L, T, hitGround };

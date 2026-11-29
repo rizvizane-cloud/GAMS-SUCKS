@@ -259,15 +259,16 @@ export function screenSlots(spec: InteriorSpec, aspect: Record<ScreenName, numbe
 export function viewPositions(spec: InteriorSpec, layout: CabinLayout): { aisle: V3; leftWindow: V3; rightWindow: V3; jumpseat: V3 } {
   const info = spec.info;
   const f = spec.floorY;
-  // window seat nearest the wing: a row a little aft of the CG
-  const wingZ = info.id === 'kestrel-t70' ? -2.6 : info.id === 'albatross-w300' ? 4.0 : 1.5;
+  // window seat just aft of the engine plane, so the engine is ahead through the window and the wing sweeps below / behind
+  const engZ = info.enginePos.length ? info.enginePos[0].z : -3;
+  const wingZ = engZ + 2.2;
   let best = layout.rows[0];
   for (const r of layout.rows) if (Math.abs(r.z - wingZ) < Math.abs(best.z - wingZ)) best = r;
   const eyeH = f + 1.12;
   const lx = best.seatXs[0] ?? -1.4, rx = best.seatXs[best.seatXs.length - 1] ?? 1.4;
   const inset = 0;
   const wallX = Math.sqrt(Math.max(0.1, spec.innerR ** 2 - eyeH ** 2));
-  const lWin = -(Math.min(wallX - 0.4, Math.abs(lx) + 0.02)), rWin = Math.min(wallX - 0.4, Math.abs(rx) + 0.02);
+  const lWin = -(Math.min(wallX - 0.36, Math.abs(lx) + 0.04)), rWin = Math.min(wallX - 0.36, Math.abs(rx) + 0.04);
   return {
     aisle: { x: 0, y: f + 1.62, z: layout.rows[0].z - 0.5 },
     leftWindow: { x: lWin + inset, y: eyeH, z: best.z },

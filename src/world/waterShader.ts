@@ -12,8 +12,10 @@ import { SPLIT_K } from './terrainShader';
 
 const WAVES = /* glsl */ `
 // dir.xy, wavelength, amplitude
-const int NW = 6;
-const vec4 WV[6] = vec4[6](
+const int NW = 8;
+const vec4 WV[8] = vec4[8](
+  vec4( 0.80,  0.60, 420.0, 1.40),
+  vec4( 0.92,  0.38, 240.0, 1.05),
   vec4( 0.85,  0.52, 140.0, 0.75),
   vec4( 0.55,  0.83,  85.0, 0.42),
   vec4(-0.30,  0.95,  52.0, 0.24),
@@ -47,9 +49,9 @@ void main(){
   float depth = uWaterLevel - terrH;
   float spacing = aEnv.y / 32.0;
   float deep = smoothstep(0.0, 25.0, depth);
-  float far = 1.0 - smoothstep(4000.0, 14000.0, d);
+  float far = 1.0 - smoothstep(9000.0, 26000.0, d);
   float heave = 0.0;
-  for (int i = 0; i < 4; i++){
+  for (int i = 0; i < 5; i++){
     vec4 wv = WV[i];
     float k = 6.28318 / wv.z;
     float fade = 1.0 - smoothstep(wv.z * 0.10, wv.z * 0.30, spacing);
@@ -134,6 +136,10 @@ void main(){
   vec4 r2 = noised3(vec3(rp * 1.7 - vec2(uTime * 0.5, -uTime * 0.3), uTime * 0.4 + 7.0));
   dydx += (r1.y * 0.05 * rf + r2.y * 0.02 * rf2) * calm;
   dydz += (r1.w * 0.05 * rf + r2.w * 0.02 * rf2) * calm;
+  if (uWet > 0.001) {
+    vec4 rr = noised3(vec3(P.xz * 2.4, uTime * 3.0));
+    dydx += rr.y * 0.05 * uWet * rf; dydz += rr.w * 0.05 * uWet * rf;
+  }
   vec3 N = normalize(vec3(-dydx, 1.0 - pinch * 0.25, -dydz));
   // flatten the normal in the far distance to hide shimmering
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), smoothstep(6000.0, 40000.0, dist) * 0.8));
@@ -142,20 +148,19 @@ void main(){
   float F = 0.02 + 0.98 * pow(1.0 - NV, 5.0);
   F = min(F, 0.95);
 
-  // --- body colour (depth based absorption + scattering)
-  vec3 shallow = vec3(0.075, 0.30, 0.30);
-  vec3 deepc = vec3(0.012, 0.075, 0.13);
-  float dk = 1.0 - exp(-depth * 0.09);
-  vec3 body = mix(shallow, deepc, dk);
+  // --- body colour: Beer-Lambert absorption of the seabed (red goes first) + in-scattered turquoise / deep blue
+  vec3 sandBed = mix(vec3(0.34, 0.30, 0.20), vec3(0.16, 0.15, 0.12), smoothstep(0.0, 8.0, depth)) * (0.8 + 0.4 * noise2_(P.xz * 0.4));
+  vec3 Tr = exp(-max(depth, 0.0) * vec3(0.46, 0.11, 0.075));
+  vec3 scat = mix(vec3(0.045, 0.30, 0.30), vec3(0.008, 0.07, 0.13), smoothstep(0.5, 40.0, depth));
+  vec3 lightIn = skyAmbient_(vec3(0.0, 1.0, 0.0)) * 0.9 + uSunColor * 0.26 * max(uSunDir.y, 0.0);
+  vec3 body = (sandBed * Tr * 0.55 + scat * (1.0 - Tr * 0.6)) * lightIn;
   // murky green/brown near shallow shores & rivers
-  body = mix(body, vec3(0.10, 0.20, 0.12), (1.0 - smoothstep(0.0, 3.0, depth)) * 0.35);
-  vec3 lightIn = skyAmbient_(vec3(0.0, 1.0, 0.0)) * 0.9 + uSunColor * 0.22 * max(uSunDir.y, 0.0);
-  body *= lightIn;
+  body = mix(body, vec3(0.10, 0.20, 0.12) * lightIn, (1.0 - smoothstep(0.0, 2.5, depth)) * 0.2);
   // subsurface glow through wave crests towards the sun
-  body += vec3(0.0, 0.06, 0.05) * uSunColor * max(crest, 0.0) * 0.12;
+  body += vec3(0.0, 0.08, 0.07) * uSunColor * max(crest, 0.0) * 0.12 * deep;
 
-  float aDepth = 1.0 - exp(-depth * 0.55);
-  aDepth = max(aDepth, 0.18) * smoothstep(0.0, 0.12, depth);
+  float aDepth = 1.0 - exp(-depth * 0.42);
+  aDepth = max(aDepth, 0.14) * smoothstep(0.0, 0.12, depth);
 
   // --- reflection + sun glitter
   vec3 R = reflect(-V, N);
@@ -172,12 +177,14 @@ void main(){
   vec3 glitter = uSunColor * D * F * NL * 0.35 / (4.0 * NV + 0.05);
   glitter = min(glitter, vec3(30.0));
 
-  // --- foam: shoreline waves + whitecaps
+  // --- foam: breaking swell lines, swash residue and whitecaps
   float foamN = noise2_(P.xz * 0.9 + vec2(uTime * 0.12, 0.0)) * 0.6 + noise2_(P.xz * 3.1 - vec2(0.0, uTime * 0.2)) * 0.4;
-  float shoreW = 1.0 - smoothstep(0.0, 1.3, depth);
-  float surge = 0.5 + 0.5 * sin(depth * 2.6 - uTime * 1.1 + foamN * 4.0);
+  float shoreW = 1.0 - smoothstep(0.0, 1.5, depth);
+  float surge = 0.5 + 0.5 * sin(depth * 3.1 - uTime * 1.2 + foamN * 4.0);
   float foam = shoreW * smoothstep(0.35, 0.8, foamN + 0.55 * surge * shoreW);
-  foam += (1.0 - smoothstep(0.0, 0.35, depth)) * 0.8;
+  foam += (1.0 - smoothstep(0.0, 0.3, depth)) * 0.85;
+  float breaker = smoothstep(0.55, 0.9, 0.5 + 0.5 * sin(depth * 1.6 - uTime * 0.9 + foamN * 2.0)) * smoothstep(0.6, 1.4, depth) * (1.0 - smoothstep(2.0, 5.0, depth));
+  foam += breaker * smoothstep(0.35, 0.7, foamN) * 0.75;
   float caps = smoothstep(0.62, 0.95, crest + (foamN - 0.5) * 0.5) * deep * (1.0 - smoothstep(3000.0, 9000.0, dist)) * 0.55;
   foam = clamp(foam + caps, 0.0, 1.0);
   vec3 foamCol = vec3(0.85, 0.88, 0.9) * (skyAmbient_(vec3(0.0, 1.0, 0.0)) * 0.8 + uSunColor * 0.35 * NL + 0.05);
