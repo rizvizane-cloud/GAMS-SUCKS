@@ -30,12 +30,13 @@ function ihash2(i: number, j: number, s: number): number {
 export function cloudInCell(i: number, j: number, p: CloudFieldParams, windX: number, windZ: number): CloudInst | null {
   const present = ihash2(i, j, 1);
   // Coverage-weighted presence with mild spatial clustering from a coarse hash so clouds clump into groups.
-  const cluster = ihash2(Math.floor(i / 3), Math.floor(j / 3), 7);
-  const prob = Math.min(1, p.coverage * (0.35 + 1.3 * cluster));
+  const cluster = ihash2(Math.floor(i / 4), Math.floor(j / 4), 7);
+  const prob = Math.min(1, p.coverage * (0.08 + 2.3 * Math.pow(cluster, 1.6)));
   if (present > prob) return null;
   const S = p.cellSize;
   const jx = ihash2(i, j, 2) - 0.5, jz = ihash2(i, j, 3) - 0.5;
-  const size = 0.3 + 0.38 * ihash2(i, j, 4);
+  const hs = ihash2(i, j, 4);
+  const size = 0.24 + 0.52 * hs * hs + 0.16 * hs;
   const rx = S * size * (0.8 + 0.55 * p.coverage);
   const rz = rx * (0.7 + 0.6 * ihash2(i, j, 5));
   const tall = ihash2(i, j, 6) > 0.88 ? 1.7 : 1.0;

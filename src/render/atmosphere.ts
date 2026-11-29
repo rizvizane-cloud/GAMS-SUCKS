@@ -184,7 +184,7 @@ export interface AtmosphereInputs {
   baseExposure?: number;
 }
 
-export const MOON_E = 0.28; // moonlight irradiance in light units (artistic: real would be ~1e-5 of sunE)
+export const MOON_E = 0.06; // moonlight irradiance in light units (artistic: real would be ~1e-5 of sunE)
 
 export function computeAtmosphere(inp: AtmosphereInputs): AtmosphereState {
   const loc = inp.location ?? DEFAULT_LOCATION;
@@ -230,7 +230,7 @@ export function computeAtmosphere(inp: AtmosphereInputs): AtmosphereState {
     }
   }
   // Night-sky ambient floor (airglow + starlight), expressed as irradiance.
-  const glow: V3 = [0.006, 0.0085, 0.016];
+  const glow: V3 = [0.0008, 0.0012, 0.0025];
   const skyIrr: V3 = [
     Eup[0] + glow[0] * night * 3.14, Eup[1] + glow[1] * night * 3.14, Eup[2] + glow[2] * night * 3.14,
   ];

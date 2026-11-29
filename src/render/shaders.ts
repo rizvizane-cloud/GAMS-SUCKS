@@ -54,10 +54,13 @@ float fbm3(vec3 p, int oct){
 
 export const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
+uniform float uReversed;
 void main(){
   vDir = position;
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
-  gl_Position.z = 0.0; // sky is depth-less (depthTest/Write off); z=0 is inside the clip volume for every depth convention
+  // Put the dome exactly on the far plane: depth 0 with reversed-Z, depth 1 otherwise. With depthFunc LessEqual (mapped to
+  // GreaterEqual by three in reversed mode) it passes only where nothing nearer was drawn.
+  gl_Position.z = mix(gl_Position.w, 0.0, uReversed);
 }
 `;
 
@@ -154,7 +157,7 @@ vec3 stars(vec3 d, float pix){
     float sc = layer == 0 ? 42.0 : 115.0;
     vec3 p = sd * sc; vec3 cell = floor(p); vec3 fp = fract(p);
     vec3 r = h33(cell + float(layer) * 17.0);
-    float present = step(layer == 0 ? 0.55 : 0.72, r.x);
+    float present = step(layer == 0 ? 0.90 : 0.95, r.x);
     vec3 pos = 0.3 + 0.4 * h33(cell + 91.7);
     float dist = length(fp - pos);
     float rad = max(pix * sc * 0.8, 0.02);
@@ -162,7 +165,7 @@ vec3 stars(vec3 d, float pix){
     float tw = 0.75 + 0.25 * sin(uTime * (2.0 + 6.0 * r.y) + r.z * 40.0);
     float s = present * smoothstep(rad, 0.0, dist) * (0.15 + mag) * tw;
     vec3 tint = mix(vec3(1.0, 0.82, 0.65), vec3(0.7, 0.8, 1.0), r.z);
-    col += s * tint * (layer == 0 ? 0.11 : 0.05);
+    col += s * tint * (layer == 0 ? 0.06 : 0.03);
   }
   // Milky way band: great circle with its own orientation in star space
   vec3 gn = normalize(vec3(0.35, 0.82, -0.45));
@@ -170,12 +173,12 @@ vec3 stars(vec3 d, float pix){
   float band = exp(-gl * gl / 0.018);
   float clump = fbm3(sd * 6.0, 4);
   float dust = smoothstep(0.35, 0.7, fbm3(sd * 11.0 + 7.0, 4));
-  col += vec3(0.8, 0.85, 1.0) * band * (0.012 + 0.03 * clump) * (1.0 - 0.7 * dust);
+  col += vec3(0.8, 0.85, 1.0) * band * (0.0035 + 0.009 * clump) * (1.0 - 0.7 * dust);
   return col;
 }
 
 vec3 moon(vec3 d, vec3 sun, vec3 T, out float cover){
-  const float RM = 0.0078;
+  const float RM = 0.0105;
   float cm = dot(d, uMoonDir);
   cover = 0.0;
   if (cm < cos(RM * 1.6)) return vec3(0.0);
@@ -189,7 +192,7 @@ vec3 moon(vec3 d, vec3 sun, vec3 T, out float cover){
   vec3 halo = vec3(0.8, 0.88, 1.0) * uMoonE * 0.012 / (1.0 + pow(ang / 0.035, 2.0)) * (1.0 - smoothstep(0.0, 0.25, ang));
   if (rr > 1.0) { cover = 0.0; return halo * T; }
   float z = sqrt(max(0.0, 1.0 - rr * rr));
-  vec3 n = xy.x * b1 + xy.y * b2 + z * uMoonDir;
+  vec3 n = xy.x * b1 + xy.y * b2 - z * uMoonDir;   // faces the viewer
   float lam = max(dot(n, sun), 0.0);
   // maria + crater-ish albedo variation from 3D noise on the sphere
   float m = fbm3(n * 2.4 + 3.0, 5);
@@ -198,7 +201,7 @@ vec3 moon(vec3 d, vec3 sun, vec3 T, out float cover){
   float alb = mix(0.22, 0.52, 1.0 - maria) * (0.85 + 0.3 * fine);
   float edge = smoothstep(1.0, 0.97, rr);
   cover = edge;
-  vec3 rad = vec3(1.0, 0.97, 0.92) * alb * (SUN_E * 0.40) / PI * lam;
+  vec3 rad = vec3(1.0, 0.97, 0.92) * alb * (SUN_E * 0.40) / PI * lam * mix(0.8, 0.05, uNight);
   return (rad * edge + halo) * T;
 }
 
@@ -215,8 +218,8 @@ vec3 cirrus(vec3 rd, vec3 sky, vec3 T){
   float fine = fbm2(vec2(q.x * 3.0, q.y * 9.0), 3);
   float cov = mix(0.62, 0.38, uCirrusCover);
   float d = smoothstep(cov, cov + 0.28, n * 0.8 + fine * 0.25);
-  float fade = smoothstep(0.04, 0.22, rd.y);
-  float a = d * fade * 0.8;
+  float fade = smoothstep(0.06, 0.36, rd.y);
+  float a = d * fade * 0.62;
   float mu = dot(rd, uSunDir);
   float phase = 0.25 + 1.8 * pow(max(mu, 0.0), 9.0) + 0.5 * exp(-4.0 * (1.0 - mu));
   vec3 lit = uCirrusSun * (0.07 * phase) * mix(1.0, 0.5, d * 0.6) + uSkyIrr * 0.03;
@@ -234,7 +237,7 @@ void main(){
     float pix = fwidth(rd.x) + fwidth(rd.y) + fwidth(rd.z) + 1e-5;
     // night sky floor (airglow) and stars, faded by daylight and by atmospheric transmittance
     float nightVis = uNight;
-    col += vec3(0.0050, 0.0075, 0.0150) * nightVis * (0.6 + 0.4 * (1.0 - abs(rd.y)));
+    col += vec3(0.00060, 0.00095, 0.00200) * nightVis * (0.6 + 0.4 * (1.0 - abs(rd.y)));
     col += stars(rd, pix) * nightVis * T * smoothstep(-0.02, 0.12, rd.y) * 1.4;
     float cover; vec3 mn = moon(rd, sun, T, cover);
     col = col * (1.0 - cover * 0.98) + mn;

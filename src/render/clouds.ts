@@ -15,7 +15,7 @@ import {
   OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, SphereGeometry, Vector2, Vector3, DataTexture, RedFormat, LinearFilter, Camera, UnsignedByteType,
 } from 'three';
 import { ATMO_CONSTS_GLSL, NOISE_GLSL } from './shaders';
-import { generateCloudNoise } from './cloudNoise';
+import { generateCloudNoise, CloudNoiseHandle } from './cloudNoise';
 import { CloudFieldParams, CloudInst, DEFAULT_CLOUD_PARAMS, cloudShadowAt, collectClouds } from './cloudField';
 import type { AtmosphereState } from './atmosphere';
 
@@ -31,6 +31,7 @@ varying vec3 vWorld;
 varying vec3 vCenter;
 varying vec3 vRadii;
 varying vec2 vCloud;
+#include <common>
 #include <logdepthbuf_pars_vertex>
 void main(){
   mat4 im = instanceMatrix;
@@ -138,14 +139,15 @@ void main(){
       // multiple-scattering octaves (b = brightness, c = extinction falloff): later octaves are less attenuated
       float atten = 0.0;
       atten += 1.00 * exp(-od * 1.00) * phase * 4.0 * PI * 0.15;
-      atten += 0.40 * exp(-od * 0.30) * mix(0.5, phase * 4.0 * PI, 0.4) * 0.15;
-      atten += 0.20 * exp(-od * 0.10) * 0.15;
+      atten += 0.26 * exp(-od * 0.26) * mix(0.5, phase * 4.0 * PI, 0.4) * 0.15;
+      atten += 0.09 * exp(-od * 0.08) * 0.15;
+      atten += 0.05 * exp(-od * 0.035);   // deep multiple scattering: keeps cloud interiors bright instead of slate-grey
       // powder: thin sun-facing rims are slightly darker than the thick core
       float powder = 1.0 - 0.55 * exp(-d * sigma * 90.0);
       powder = mix(1.0, powder, 0.5 * (1.0 - clamp(mu * 0.5 + 0.5, 0.0, 1.0)) + 0.3);
       float hf = clamp(q.y / R.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 amb = uAmbient * (0.30 + 0.95 * hf * hf) + uGroundBounce * (1.0 - hf) * 0.6;
-      vec3 J = sunCol * atten * powder + amb * 1.5;
+      vec3 amb = uAmbient * (0.22 + 0.95 * hf * hf) + uGroundBounce * (1.0 - hf) * 0.45;
+      vec3 J = sunCol * atten * powder + amb * 1.35;
       float stepT = exp(-ext * dt);
       acc += Tr * (1.0 - stepT) * J;
       if (tHit < 0.0 && Tr < 0.7) tHit = t;
@@ -171,6 +173,8 @@ export class CloudLayer {
   params: CloudFieldParams = { ...DEFAULT_CLOUD_PARAMS };
   quality: CloudQuality = 'high';
   windX = 0; windZ = 0;       // accumulated drift offset (m)
+  /** World XZ of the scene origin (floating origin support). */
+  readonly origin = new Vector2();
   windSpeed = new Vector2(7, 3); // m/s (towards +x east, +z south)
   /** Latest sun direction used for the shadow hook. */
   private sunDir: [number, number, number] = [0, 1, 0];
@@ -179,7 +183,10 @@ export class CloudLayer {
   private lastSortTime = -1e9;
   private time = 0;
   private attr: InstancedBufferAttribute;
-  private noise;
+  private noise: CloudNoiseHandle;
+  private wantVisible = true;
+  /** Resolves when the cloud noise volume has been generated (clouds are hidden until then). */
+  readonly ready: Promise<void>;
   private dummy = new Matrix4();
   private geom: SphereGeometry;
   private shadowTex: DataTexture;
@@ -187,9 +194,11 @@ export class CloudLayer {
   readonly shadowMap = { texture: null as unknown as DataTexture, center: new Vector2(), halfSize: 5000 };
   private shadowData = new Uint8Array(64 * 64);
   private shadowTimer = 0;
+  private _inside = 0;
 
   constructor() {
     this.noise = generateCloudNoise();
+    this.ready = this.noise.done;
     this.geom = new SphereGeometry(1, 20, 12);
     this.attr = new InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 4), 4);
     this.attr.setUsage(DynamicDrawUsage);
@@ -198,7 +207,7 @@ export class CloudLayer {
       vertexShader: CLOUD_VERT,
       fragmentShader: CLOUD_FRAG,
       uniforms: {
-        tNoise: { value: this.noise },
+        tNoise: { value: this.noise.texture },
         uSunDir: { value: new Vector3(0, 1, 0) },
         uSunColor: { value: new Color(1, 1, 1) },
         uAmbient: { value: new Color(0.3, 0.4, 0.6) },
@@ -207,7 +216,7 @@ export class CloudLayer {
         uFogDensity: { value: 2e-5 },
         uTime: { value: 0 },
         uSteps: { value: STEPS.high },
-        uSigma: { value: 0.022 },
+        uSigma: { value: 0.040 },
         uWindOffset: { value: new Vector3() },
       },
       transparent: true,
@@ -226,6 +235,7 @@ export class CloudLayer {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 10; // after opaque + ordinary transparents; aircraft glass uses renderOrder 20
     this.mesh.count = 0;
+    this.mesh.visible = false; // until the noise volume is ready
     this.mesh.name = 'clouds';
 
     this.shadowTex = new DataTexture(this.shadowData, 64, 64, RedFormat, UnsignedByteType);
@@ -235,9 +245,16 @@ export class CloudLayer {
     void AdditiveBlending; void FloatType;
   }
 
+  /**
+   * 0..1: how deep the camera is inside a cloud (used to whiteout the fog so the world and the aircraft fade
+   * out smoothly while flying through it). Evaluated against the same clouds that are drawn.
+   */
+  insideFactor(): number { return this._inside; }
+
   setQuality(q: CloudQuality) {
     this.quality = q;
-    this.mesh.visible = q !== 'off';
+    this.wantVisible = q !== 'off';
+    this.mesh.visible = this.wantVisible && this.noise.ready;
     this.material.uniforms.uSteps.value = Math.max(1, STEPS[q]);
   }
 
@@ -248,7 +265,7 @@ export class CloudLayer {
 
   /** Fraction of direct sun reaching ground point (x,z) (0 shadowed .. 1 lit). CPU hook for terrain shading. */
   shadowAt(x: number, z: number, groundY = 0): number {
-    return cloudShadowAt(x, z, groundY, this.sunDir, this.params, this.windX, this.windZ);
+    return cloudShadowAt(x + this.origin.x, z + this.origin.y, groundY, this.sunDir, this.params, this.windX, this.windZ);
   }
 
   update(dt: number, camera: Camera, atmo: AtmosphereState, fogColor: Color, fogDensity: number, groundBounce: Color) {
@@ -264,9 +281,11 @@ export class CloudLayer {
     (u.uGroundBounce.value as Color).copy(groundBounce).multiplyScalar(0.3);
     (u.uFogColor.value as Color).copy(fogColor);
     u.uFogDensity.value = fogDensity;
+    if (this.wantVisible && !this.mesh.visible && this.noise.ready) this.mesh.visible = true;
     if (!this.mesh.visible) return;
 
     const cp = camera.position;
+    this._inside = this.computeInside(cp);
     const moved = this.lastSortPos.distanceToSquared(cp) > 60 * 60;
     if (moved || this.time - this.lastSortTime > 0.35) {
       this.rebuild(cp);
@@ -277,10 +296,26 @@ export class CloudLayer {
     if (this.shadowTimer > 0.5) { this.shadowTimer = 0; this.updateShadowMap(cp); }
   }
 
+  private computeInside(cp: Vector3): number {
+    const cx = cp.x + this.origin.x, cz = cp.z + this.origin.y;
+    let f = 0;
+    for (const c of this.active) {
+      const ux = (cx - c.x) / c.rx, uy = (cp.y - c.y) / c.ry, uz = (cz - c.z) / c.rz;
+      const r = Math.sqrt(ux * ux + uy * uy + uz * uz);
+      if (r >= 1) continue;
+      const t = Math.min(1, Math.max(0, (1 - r) / 0.75));
+      const env = t * t * (3 - 2 * t);
+      const bt = Math.min(1, Math.max(0, (uy + 0.62) / 0.32));
+      f = Math.max(f, env * bt * bt * (3 - 2 * bt));
+    }
+    return Math.min(1, f * 1.5);
+  }
+
   private rebuild(cp: Vector3) {
-    collectClouds(cp.x, cp.z, FIELD_RADIUS, this.params, this.windX, this.windZ, this.active);
+    const ox = this.origin.x, oz = this.origin.y;
+    collectClouds(cp.x + ox, cp.z + oz, FIELD_RADIUS, this.params, this.windX, this.windZ, this.active);
     // far -> near for correct premultiplied-over blending
-    const cx = cp.x, cy = cp.y, cz = cp.z;
+    const cx = cp.x + ox, cy = cp.y, cz = cp.z + oz;
     this.active.sort((A, B) => {
       const da = (A.x - cx) ** 2 + (A.y - cy) ** 2 + (A.z - cz) ** 2;
       const db = (B.x - cx) ** 2 + (B.y - cy) ** 2 + (B.z - cz) ** 2;
@@ -293,7 +328,7 @@ export class CloudLayer {
     for (let i = 0; i < n; i++) {
       const c = this.active[start + i];
       this.dummy.makeScale(c.rx * BOUND_SCALE, c.ry * BOUND_SCALE, c.rz * BOUND_SCALE);
-      this.dummy.setPosition(c.x, c.y, c.z);
+      this.dummy.setPosition(c.x - ox, c.y, c.z - oz);
       this.mesh.setMatrixAt(i, this.dummy);
       arr[i * 4] = c.seed; arr[i * 4 + 1] = c.density; arr[i * 4 + 2] = 0; arr[i * 4 + 3] = 0;
     }
@@ -307,13 +342,13 @@ export class CloudLayer {
     this.shadowMap.center.set(cp.x, cp.z);
     const sd = this.sunDir;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = cp.x + ((i + 0.5) / N * 2 - 1) * half, z = cp.z + ((j + 0.5) / N * 2 - 1) * half;
+      const x = cp.x + this.origin.x + ((i + 0.5) / N * 2 - 1) * half, z = cp.z + this.origin.y + ((j + 0.5) / N * 2 - 1) * half;
       this.shadowData[j * N + i] = Math.round(255 * cloudShadowAt(x, z, 0, sd, this.params, this.windX, this.windZ));
     }
     this.shadowTex.needsUpdate = true;
   }
 
   dispose() {
-    this.geom.dispose(); this.material.dispose(); this.noise.dispose(); this.shadowTex.dispose();
+    this.geom.dispose(); this.material.dispose(); this.noise.texture.dispose(); this.shadowTex.dispose();
   }
 }

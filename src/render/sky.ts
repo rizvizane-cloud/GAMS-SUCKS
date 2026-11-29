@@ -10,6 +10,7 @@ import { SKY_FRAG, SKY_VERT } from './shaders';
 import { AtmosphereState, MOON_E, computeAtmosphere } from './atmosphere';
 import { DEFAULT_LOCATION, Location, starRotation } from './solar';
 import { CloudLayer, CloudQuality } from './clouds';
+import { renderState } from './state';
 
 export interface Sky {
   /** Advance the sky: `timeOfDayHours` is local solar time (0..24, 12 = solar noon). Call once per frame before render. */
@@ -20,6 +21,8 @@ export interface Sky {
 
   moonDirection: Vector3;
   clouds: CloudLayer;
+  /** Resolves once the procedural cloud noise volume is generated (done in small slices after startup; clouds appear then). */
+  ready: Promise<void>;
   /** Key light (sun by day, moon at night). Its shadow camera follows `shadowFocus`. */
   sunLight: DirectionalLight;
   hemiLight: HemisphereLight;
@@ -30,6 +33,8 @@ export interface Sky {
   shadowFocus: Vector3 | null;
   /** Half-extent in metres of the shadow map coverage (default 70). */
   shadowRadius: number;
+  /** World X/Z of the scene origin when a FloatingOrigin is used (see origin.ts); keeps clouds & cirrus fixed in world space. */
+  originOffset: Vector2;
   setLocation(loc: Location): void;
   setMoonPhase(phase01: number): void;
   /** Horizontal visibility in km (haze). Default 45. */
@@ -50,6 +55,8 @@ export interface SkyHooks {
 }
 
 const _v = new Vector3();
+const _camPos = new Vector3();
+const _keyDir = new Vector3();
 const _right = new Vector3();
 const _up = new Vector3();
 const _fwd = new Vector3();
@@ -80,15 +87,18 @@ export function createSky(scene: Scene): Sky {
     uStarRot: { value: new Matrix3() },
     uTime: { value: 0 },
     uMoonE: { value: MOON_E },
+    uReversed: { value: (scene.userData.renderer as WebGLRenderer | undefined)?.capabilities.reversedDepthBuffer ? 1 : 0 },
   };
   const domeMat = new ShaderMaterial({
     uniforms, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
-    side: BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+    side: BackSide, depthTest: true, depthWrite: false, fog: false, toneMapped: false,
   });
   const domeGeo = new SphereGeometry(1, 64, 32);
   const dome = new Mesh(domeGeo, domeMat);
   dome.frustumCulled = false;
-  dome.renderOrder = -1000;
+  // Drawn LAST in the opaque queue with a depth test against the far plane, so the (expensive) atmosphere shader only runs
+  // on pixels that no opaque geometry covers. Clouds/glass (transparent queue) then composite over it.
+  dome.renderOrder = 100000;
   dome.name = 'sky-dome';
   scene.add(dome);
 
@@ -132,19 +142,21 @@ export function createSky(scene: Scene): Sky {
   let envDirty = true;
   const groundBounce = new Color();
   const tmpColor = new Color();
+  const cloudInsideColor = new Color();
 
   const sky: Sky = {
     sunDirection: new Vector3(0, 1, 0),
     moonDirection: new Vector3(0, -1, 0),
-    clouds, sunLight, hemiLight, fog,
+    clouds, sunLight, hemiLight, fog, ready: clouds.ready,
     state: undefined as unknown as AtmosphereState,
     shadowFocus: null,
     shadowRadius: 70,
+    originOffset: new Vector2(),
 
     update(timeOfDayHours, camera, dt) {
       hours = timeOfDayHours;
       camera.updateMatrixWorld();
-      const camPos = _v.setFromMatrixPosition(camera.matrixWorld);
+      const camPos = _camPos.setFromMatrixPosition(camera.matrixWorld);
       camera.getWorldDirection(_fwd);
       const heading = Math.atan2(_fwd.x, -_fwd.z);
       const camH = Math.max(camPos.y, 1);
@@ -162,7 +174,7 @@ export function createSky(scene: Scene): Sky {
       uniforms.uCamH.value = camH;
       (uniforms.uSkyIrr.value as Color).setRGB(st.skyIrradiance[0], st.skyIrradiance[1], st.skyIrradiance[2]);
       (uniforms.uCirrusSun.value as Color).setRGB(st.cirrusSunColor[0], st.cirrusSunColor[1], st.cirrusSunColor[2]);
-      (uniforms.uCamXZ.value as Vector2).set(camPos.x, camPos.z);
+      (uniforms.uCamXZ.value as Vector2).set(camPos.x + sky.originOffset.x, camPos.z + sky.originOffset.y);
       (uniforms.uWind.value as Vector2).x += dt * 0.0011;
       (uniforms.uWind.value as Vector2).y += dt * 0.0004;
       uniforms.uNight.value = st.night;
@@ -170,7 +182,7 @@ export function createSky(scene: Scene): Sky {
       (uniforms.uStarRot.value as Matrix3).fromArray(starRotation(hours, location.latitudeDeg));
 
       // key light
-      const keyDir = _v.set(st.keyDir[0], st.keyDir[1], st.keyDir[2]).normalize();
+      const keyDir = _keyDir.set(st.keyDir[0], st.keyDir[1], st.keyDir[2]).normalize();
       sunLight.color.setRGB(st.keyColor[0], st.keyColor[1], st.keyColor[2]);
       sunLight.intensity = 1;
       // shadow volume follows the focus (camera by default) snapped to shadow texels
@@ -204,6 +216,7 @@ export function createSky(scene: Scene): Sky {
 
       // clouds
       tmpColor.copy(fog.color);
+      clouds.origin.copy(sky.originOffset);
       clouds.update(dt, camera, st, tmpColor, fog.density, groundBounce);
 
       // IBL bookkeeping
@@ -212,6 +225,7 @@ export function createSky(scene: Scene): Sky {
       const altMoved = Math.abs(envAlt - camH) > Math.max(300, camH * 0.2);
       if (sunMoved || altMoved || envAge > 20) envDirty = true;
       hooks.exposure = st.exposure;
+      renderState.night = st.night;
     },
 
     setLocation(loc) { location = { ...loc }; envDirty = true; },
@@ -258,5 +272,7 @@ export function createSky(scene: Scene): Sky {
     setCloudQuality: (q) => clouds.setQuality(q),
   };
   scene.userData.openSkies = hooks;
+  const preset = scene.userData.qualityPreset as { shadowMap: number; clouds: CloudQuality } | undefined;
+  if (preset) { sky.setShadowMapSize(preset.shadowMap); clouds.setQuality(preset.clouds); }
   return sky;
 }

@@ -2,7 +2,7 @@
  * Parametric geometry helpers for the procedural aircraft: lofted grids, airfoil sections, tubes, ellipsoid shells.
  * Everything is generated from equations; no external data.
  */
-import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 
 export type P3 = [number, number, number];
 
@@ -70,7 +70,7 @@ export function mergeGeometries(list: BufferGeometry[]): BufferGeometry {
   out.setAttribute('position', new Float32BufferAttribute(pos, 3));
   out.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   out.setAttribute('uv', new Float32BufferAttribute(uv, 2));
-  out.setIndex(new (nVert > 65535 ? Uint32Array : Uint16Array)(idx) as unknown as number[]);
+  out.setIndex(new BufferAttribute(nVert > 65535 ? idx : new Uint16Array(idx), 1));
   return out;
 }
 
@@ -108,7 +108,7 @@ export function airfoilLoop(n: number, m: number, p: number, t: number, x0 = 0, 
     lower.push({ x: xc + yt * Math.sin(th), y: yc - yt * Math.cos(th) });
   }
   // upper TE->LE is reverse of upper (x ascending from x0..x1) ; lower LE->TE is ascending
-  const loop = upper.slice().reverse().concat(lower.slice(1));
+  const loop = upper.slice().reverse().concat(x0 > 0 ? lower : lower.slice(1));
   return loop;
 }
 
@@ -155,7 +155,7 @@ export function ellipsoidGeometry(rx: number, ry: number, rz: number, seg = 24, 
     const th = v * (Math.PI * (1 - cutBottom)); // polar angle from +Y
     const ph = u * Math.PI * 2;
     return [rx * Math.sin(th) * Math.cos(ph), ry * Math.cos(th), rz * Math.sin(th) * Math.sin(ph)];
-  }, { wrapU: true, flip: true });
+  }, { wrapU: true });
 }
 
 /** Disc with a radial profile (annulus from r0 to r1) facing +Z, for propeller blur / lens glows. */

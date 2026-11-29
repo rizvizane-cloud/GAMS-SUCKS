@@ -19,6 +19,7 @@ import {
   SRGBColorSpace, Vector2, Camera, WebGLRenderTarget, WebGLRenderer, ToneMapping, ClampToEdgeWrapping,
 } from 'three';
 import type { SkyHooks } from './sky';
+import { renderState } from './state';
 import type { CloudQuality } from './clouds';
 
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
@@ -47,6 +48,8 @@ export interface RendererHandle {
   setPostEffects(o: { bloom?: number; vignette?: number; grain?: number; toneMapping?: 'aces' | 'agx' }): void;
   /** true when reversed-Z + float depth is active (otherwise logarithmic depth). */
   readonly reversedDepth: boolean;
+  /** Draw calls / triangles of the last render() (summed over passes), for the integrator's perf overlay. */
+  stats(): { calls: number; triangles: number };
   dispose(): void;
 }
 
@@ -137,8 +140,13 @@ function supportsClipControl(): boolean {
   } catch { return false; }
 }
 
-export function createRenderer(canvas: HTMLCanvasElement): RendererHandle {
-  const wantReversed = supportsClipControl();
+export interface RendererOptions {
+  /** Force the logarithmic-depth fallback even when reversed-Z is available (testing / buggy drivers). */
+  forceLogDepth?: boolean;
+}
+
+export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptions = {}): RendererHandle {
+  const wantReversed = !options.forceLogDepth && supportsClipControl();
   const renderer = new WebGLRenderer({
     canvas, antialias: false, alpha: false, stencil: false, depth: true,
     powerPreference: 'high-performance',
@@ -153,6 +161,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RendererHandle {
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = true;
   renderer.setClearColor(0x000000, 1);
+  renderer.info.autoReset = false;
 
   const scene = new Scene();
   scene.userData.renderer = renderer;
@@ -246,6 +255,8 @@ export function createRenderer(canvas: HTMLCanvasElement): RendererHandle {
     const hooks = scene.userData.openSkies as SkyHooks | undefined;
     hooks?.prepare(renderer);
     renderer.toneMappingExposure = hooks?.exposure ?? 0.5;
+    renderState.exposure = renderer.toneMappingExposure;
+    renderState.reversedDepth = reversedDepth;
     if ((camera as PerspectiveCamera).isPerspectiveCamera) {
       const pc = camera as PerspectiveCamera;
       const aspect = width / height;
@@ -253,6 +264,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RendererHandle {
     }
     if (!sceneRT) resize();
     time += 1 / 60;
+    renderer.info.reset();
 
     renderer.setRenderTarget(sceneRT);
     renderer.clear();
@@ -291,6 +303,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RendererHandle {
   function setQuality(q: QualityLevel) {
     quality = q; preset = QUALITY_PRESETS[q];
     handle.quality = q;
+    scene.userData.qualityPreset = { shadowMap: preset.shadowMap, clouds: preset.clouds };
     const hooks = scene.userData.openSkies as SkyHooks | undefined;
     hooks?.setShadowMapSize(preset.shadowMap);
     hooks?.setCloudQuality(preset.clouds);
@@ -300,6 +313,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RendererHandle {
   const handle: RendererHandle = {
     renderer, scene, quality, reversedDepth,
     resize, render, setQuality,
+    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
     setRenderScale(s) { renderScale = Math.max(0.35, Math.min(1, s)); resize(); },
     setPostEffects(o) {
       if (o.bloom !== undefined) bloomStrength = o.bloom;
@@ -318,6 +332,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RendererHandle {
   };
   void quality;
   // initial state
+  scene.userData.qualityPreset = { shadowMap: preset.shadowMap, clouds: preset.clouds };
   resize();
   return handle;
 }
