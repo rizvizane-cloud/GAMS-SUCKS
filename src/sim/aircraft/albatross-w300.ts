@@ -40,7 +40,7 @@ export const ALBATROSS_W300 = buildAirliner(info, {
     tsfc0: 0.33, tsfcMach: 1.05, idleFuelKgH: 650,
     n2Idle: 60, n2Max: 98, n1Idle: 20, n1Max: 100,
     accelLow: 4.0, accelHigh: 8, decel: 12,
-    reverseFrac: 0.55, reverseLevel: 0.85, reverserDeployS: 1.9, reverserStowS: 2.2, autoStowKt: 60,
+    reverseFrac: 0.62, reverseLevel: 0.85, reverserDeployS: 1.9, reverserStowS: 2.2, autoStowKt: 60,
     windmillCd: 0.15, egtIdle: 400, egtMax: 860,
   },
   gear: { noseStroke: 0.45, mainStroke: 0.55, staticFrac: 0.55, zetaComp: 0.45, zetaExt: 1.1, maxLoadFactor: 3.1, bogieLength: 2.9 },

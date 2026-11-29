@@ -86,7 +86,7 @@ varying float vType;
 
 vec3 wallPalette_(int mat, float r){
   if (mat == 0) return mix(vec3(0.30, 0.30, 0.31), vec3(0.50, 0.47, 0.42), r);
-  if (mat == 2) return mix(vec3(0.30, 0.12, 0.08), vec3(0.42, 0.22, 0.14), r);
+  if (mat == 2) return mix(vec3(0.26, 0.15, 0.11), vec3(0.36, 0.25, 0.19), r);
   if (mat == 3) {
     if (r < 0.2) return vec3(0.55, 0.5, 0.4);
     if (r < 0.4) return vec3(0.6, 0.58, 0.52);
@@ -184,8 +184,8 @@ void main(){
     albedo = mix(albedo, mix(albedo, glass, avgWin), aa * step(0.5, 1.0 - float(mat == 5)));
     if (mat == 1) { rough = mix(0.5, 0.06, wf); f0 = mix(0.04, 0.08, wf); metal = 0.0; }
     else rough = mix(rough, 0.08, wf);
-    emis += emCol * lum * lit * wf * 1.7;
-    emis += emCol * 0.5 * litFrac * avgWin * aa * uLights * 1.7 * step(0.5, 1.0 - float(mat == 5));
+    emis += emCol * lum * lit * wf * 1.4;
+    emis += emCol * litFrac * avgWin * aa * uLights * 0.22 * (0.6 + 0.8 * r2) * step(0.5, 1.0 - float(mat == 5));
     albedo += gcol * wf * 0.0;
     // grime near the ground, rain streaks
     albedo *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 3.0, yy));

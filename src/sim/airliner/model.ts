@@ -736,7 +736,7 @@ export class AirlinerFlightModel implements FlightModel {
       if (Math.abs(sa) > 0.03) this.phiRef += pCmd * h;
       else if (Math.abs(this.phiRef) > F.bankHold) this.phiRef -= Math.sign(this.phiRef) * Math.min(Math.abs(this.phiRef) - F.bankHold, 5 * DEG * h);
       this.phiRef = clamp(this.phiRef, -bankLim, bankLim);
-      this.phiRef = clamp(this.phiRef, phi - 8 * DEG, phi + 8 * DEG);
+      this.phiRef = clamp(this.phiRef, phi - 2 * DEG, phi + 2 * DEG);
       const pRef = clamp(pCmd + F.kPhi * (this.phiRef - phi), -F.rollRateMax * 1.2, F.rollRateMax * 1.2);
       if (lam > 0) this.rollI = clamp(this.rollI + 0.6 * (pRef - p) * h * sched, -0.5 * C.aileron, 0.5 * C.aileron);
       const daLaw = clamp(F.kP * (pRef - p) * sched + this.rollI, -C.aileron, C.aileron);

@@ -219,22 +219,29 @@ describe('crash classification', () => {
     expect(ru.reason).toMatch(/gear-up|belly|nacelle|propeller/);
   });
 
-  it.each(IDS)('%s: no-flare arrival at ~1,300+ fpm collapses the gear; ~700 fpm is a hard landing without a crash', (id) => {
+  /** Drop onto the runway at a given sink rate, wings level, approach pitch, idle, stick neutral. */
+  const drop = (id: Airliner, m: number, sinkFpm: number) => {
+    const { fm, P } = approach(id, m);
+    const V = tasFromCas(P.vref * KT, isaAtmosphere(120));
+    Object.assign(fm.state.quaternion, quatFromEuler(0, 3 * DEG, 0));
+    fm.state.position.y = fm.data.gear[1].r[2] + 1.5;
+    fm.state.velocity.y = -sinkFpm * FPM; fm.state.velocity.z = -Math.sqrt(V * V - fm.state.velocity.y ** 2); fm.state.velocity.x = 0;
+    fm.state.angularVelocity.x = 0;
+    fly(fm, ctl({ flaps: 1, gear: 1, throttle: 0, speedbrakeArmed: true }), 6);
+    return fm;
+  };
+
+  it.each(IDS)('%s: ~1,400 fpm arrival collapses the gear; ~800 fpm is a hard landing without a crash; ~400 fpm is fine', (id) => {
     const m = id === 'kestrel-t70' ? 21_000 : id === 'corvid-n200' ? 60_000 : 180_000;
-    // hard: dive the last part steeply without a flare
-    const a = approach(id, m);
-    a.fm.state.velocity.y = -1400 * FPM; a.fm.state.position.y = 20 + a.fm.data.gear[1].r[2];
-    a.fm.state.position.z = 20 / Math.tan(3 * DEG);
-    const r1 = land(a.fm, { vapp: a.P.vapp, noFlare: true, seconds: 20 });
-    const b = approach(id, m);
-    b.fm.state.velocity.y = -700 * FPM; b.fm.state.position.y = 6 + b.fm.data.gear[1].r[2];
-    b.fm.state.position.z = 6 / Math.tan(3 * DEG);
-    const r2 = land(b.fm, { vapp: b.P.vapp, noFlare: true, seconds: 60, autobrake: 2 });
-    console.log(`${id}: ${r1.touchdownFpm.toFixed(0)} fpm -> crashed=${r1.crashed} (${r1.reason}); ${r2.touchdownFpm.toFixed(0)} fpm -> ${r2.landing}, crashed=${r2.crashed}`);
-    expect(r1.crashed).toBe(true);
-    expect(r1.reason).toMatch(/gear|collapse/);
-    expect(r2.crashed).toBe(false);
-    expect(['hard', 'firm']).toContain(r2.landing);
+    const a = drop(id, m, 1400), b = drop(id, m, 800), c = drop(id, m, 400);
+    console.log(`${id}: ${a.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> crashed=${a.state.crashed} (${a.crashReason}); ` +
+      `${b.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> ${b.diagnostics.landing}; ${c.diagnostics.lastTouchdownFpm.toFixed(0)} fpm -> ${c.diagnostics.landing}`);
+    expect(a.state.crashed).toBe(true);
+    expect(a.crashReason).toMatch(/gear|collapse/);
+    expect(b.state.crashed).toBe(false);
+    expect(b.diagnostics.landing).toBe('hard');
+    expect(c.state.crashed).toBe(false);
+    expect(['normal', 'firm']).toContain(c.diagnostics.landing);
   });
 
   it('a wing-low touchdown (14 deg bank) strikes a nacelle / wingtip', () => {
@@ -256,7 +263,7 @@ describe('crash classification', () => {
     fly(fm, c, 60, () => {
       const d = fm.flightData(FLAT);
       holdHeading(fm, c);
-      c.elevator = d.ias / KT > 135 ? 1 : 0;
+      c.elevator = d.ias / KT > 118 ? 1 : 0;
       tail ||= fm.diagnostics.warnings.tailStrike;
       if (!fm.state.onGround) return true;
     });

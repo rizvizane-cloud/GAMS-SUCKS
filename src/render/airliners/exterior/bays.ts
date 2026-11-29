@@ -35,7 +35,7 @@ export function bayPlan(spec: Spec): Bay[] {
       const cx = side * Math.abs(g.bay.x);
       const host: BayHost = spec.id === 'kestrel-t70' ? 'pod' : 'fairing';
       void rows;
-      bays.push({ leg: i, id: g.id, host, side, cx: host === 'pod' ? side * Math.abs(g.attach.x) : cx, s0: sC - len / 2 - 0.1, s1: sC + len / 2 + 0.1, hw: g.wheels >= 6 ? 0.95 : host === 'pod' ? 0.55 : 0.75, depth: 1.3 });
+      bays.push({ leg: i, id: g.id, host, side, cx: host === 'pod' ? side * Math.abs(g.attach.x) : cx, s0: sC - len / 2 - 0.1, s1: sC + len / 2 + 0.1, hw: g.wheels >= 6 ? 0.95 : host === 'pod' ? 0.55 : 0.62, depth: 1.3 });
     }
   });
   return bays;

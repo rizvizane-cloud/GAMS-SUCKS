@@ -91,13 +91,13 @@ function n200(): Spec {
       ],
       overwing: [15.2, 15.75],
       cockpit: { front: [0.30, 0.56, 5, 54], side: [0.60, 0.88, 58, 80], aft: [0.92, 1.08, 62, 78] },
-      fairing: { s0: 12.0, s1: 24.5, sMid0: 15.5, sMid1: 21.0, w: 3.35, h: 0.62, top: -0.55 },
+      fairing: { s0: 12.4, s1: 23.4, sMid0: 15.5, sMid1: 21.2, w: 3.35, h: 1.7, top: -0.45 },
     },
     wing: {
       stations: [
-        { x: 0, sLE: 11.6, chord: 6.9, tc: 0.15, twist: 2.2 },
-        { x: 5.9, sLE: 15.0, chord: 4.1, tc: 0.125, twist: 0.6 },
-        { x: 16.25, sLE: 20.0, chord: 1.28, tc: 0.10, twist: -2.2 },
+        { x: 0, sLE: 12.6, chord: 7.8, tc: 0.15, twist: 2.2 },
+        { x: 5.9, sLE: 15.9, chord: 3.9, tc: 0.125, twist: 0.6 },
+        { x: 16.25, sLE: 21.0, chord: 1.25, tc: 0.10, twist: -2.2 },
       ],
       yRoot: -0.42, dihedralDeg: 5.2, camber: 0.018, camberPos: 0.45,
       slats: [[2.9, 5.4], [6.6, 9.4], [9.7, 12.6], [12.9, 15.8]],
@@ -140,14 +140,14 @@ function w300(): Spec {
       ],
       overwing: [],
       cockpit: { front: [0.30, 0.56, 5, 54], side: [0.60, 0.88, 58, 80], aft: [0.92, 1.06, 62, 78] },
-      fairing: { s0: 20.0, s1: 40.5, sMid0: 25.0, sMid1: 35.0, w: 4.6, h: 0.78, top: -0.9 },
+      fairing: { s0: 21.0, s1: 38.8, sMid0: 26.0, sMid1: 35.4, w: 4.6, h: 2.1, top: -0.9 },
     },
     wing: {
       stations: [
-        { x: 0, sLE: 21.0, chord: 11.8, tc: 0.15, twist: 2.4 },
-        { x: 9.8, sLE: 28.1, chord: 7.4, tc: 0.125, twist: 0.8 },
-        { x: 26.2, sLE: 38.7, chord: 2.7, tc: 0.10, twist: -2.0 },
-        { x: 29.9, sLE: 42.5, chord: 0.95, tc: 0.09, twist: -2.6 },
+        { x: 0, sLE: 21.6, chord: 12.2, tc: 0.15, twist: 2.4 },
+        { x: 9.8, sLE: 28.7, chord: 7.1, tc: 0.125, twist: 0.8 },
+        { x: 26.2, sLE: 39.4, chord: 2.7, tc: 0.10, twist: -2.0 },
+        { x: 29.9, sLE: 43.1, chord: 0.95, tc: 0.09, twist: -2.6 },
       ],
       yRoot: -0.95, dihedralDeg: 6.0, camber: 0.018, camberPos: 0.45,
       slats: [[3.6, 8.7], [11.2, 17.0], [17.3, 23.0], [23.3, 29.2]],
@@ -186,7 +186,7 @@ function t70(): Spec {
       ],
       overwing: [],
       cockpit: { front: [0.26, 0.56, 5, 54], side: [0.60, 0.90, 58, 80], aft: [0.94, 1.14, 62, 78] },
-      fairing: { s0: 9.4, s1: 15.8, sMid0: 10.8, sMid1: 14.4, w: 1.0, h: -0.16, top: 1.2 },
+      fairing: { s0: 9.4, s1: 15.8, sMid0: 10.8, sMid1: 14.4, w: 1.25, h: -0.75, top: 1.05 },
     },
     wing: {
       stations: [

@@ -323,8 +323,8 @@ float roadsRural_(vec2 p, float pw, float dist, float allow, inout Surf s){
     float glow = exp(-(lx * lx + ly * ly) / (rad * rad * 1.6)) * present * smoothstep(0.2, 0.9, cov);
     vec3 col = dir > 0.0 ? vec3(1.0, 0.92, 0.75) : vec3(1.0, 0.08, 0.04);
     float nearC = 1.0 - smoothstep(500.0, 1600.0, dist);
-    float avg = (cls > 1.5 ? 0.42 : 0.2) * (1.0 - nearC) * (1.0 - smoothstep(10000.0, 30000.0, dist)) * (1.0 - smoothstep(rl.y * 3.0, rl.y * 3.0 + pw * 2.0, rl.x));
-    s.emis += col * (glow * 6.0 * nearC + avg * (dir > 0.0 ? 1.0 : 0.6)) * uLights;
+    float avg = (cls > 1.5 ? 0.07 : 0.035) * (1.0 - nearC) * (1.0 - smoothstep(10000.0, 30000.0, dist)) * (1.0 - smoothstep(rl.y * 3.0, rl.y * 3.0 + pw * 2.0, rl.x));
+    s.emis += col * (glow * 6.0 * nearC + avg * (dir > 0.0 ? 1.0 : 0.5) * cov) * uLights;
   }
   return cov;
 }
@@ -392,7 +392,7 @@ void urbanGround_(vec2 p, float urban, float core, float pw, float dist, inout S
       float pool = exp(-min(dx2, dz2) / 90.0) * (rx > 0.0 || rz > 0.0 || walk > 0.0 ? 1.0 : 0.35);
       e += lc * (g * 9.0 + pool * 0.10);
     }
-    float fillAvg = (road * 0.28 + walk * 0.12) * (1.0 - smoothstep(300.0, 1600.0, dist) * 0.0);
+    float fillAvg = (road * 0.09 + walk * 0.04);
     float farMix = smoothstep(500.0, 2600.0, dist);
     e = mix(e, lc * fillAvg * 1.4, farMix);
     // traffic lights at intersections
@@ -429,7 +429,7 @@ void urbanGround_(vec2 p, float urban, float core, float pw, float dist, inout S
       float inRoad = useX > 0.5 ? rx : rz;
       float cg = exp(-(lx * lx + ly * ly) / (crad * crad * 1.4)) * present * inRoad;
       e += cc * cg * 5.0 * (1.0 - smoothstep(700.0, 1400.0, dist)) * um;
-      e += cc * (useX > 0.5 ? rx : rz) * 0.22 * smoothstep(500.0, 1500.0, dist) * (1.0 - smoothstep(15000.0, 35000.0, dist)) * um;
+      e += cc * (useX > 0.5 ? rx : rz) * 0.05 * smoothstep(500.0, 1500.0, dist) * (1.0 - smoothstep(15000.0, 35000.0, dist)) * um;
     }
     s.emis += e * um * uLights;
   }
@@ -680,7 +680,7 @@ void main(){
   s.albedo = albedo; s.rough = rough; s.f0 = f0; s.emis = vec3(0.0); s.wet = 0.0; s.bump = 0.0;
 
   // --- rural road lattice + urban streets
-  float roadMask = airportRoadMask_(P.xz) * (1.0 - smoothstep(0.55, 0.9, bw.z + bw.w)) * smoothstep(2.0, 6.0, h) * (1.0 - smoothstep(0.1, 0.45, urban));
+  float roadMask = airportRoadMask_(P.xz) * (1.0 - smoothstep(0.55, 0.9, bw.z + bw.w)) * smoothstep(2.0, 6.0, h) * (1.0 - smoothstep(0.1, 0.45, urban)) * smoothstep(0.9, 0.975, Ng.y);
   float roadCov = 0.0;
   if (roadMask > 0.001 && dist < 60000.0) roadCov = roadsRural_(P.xz, pw, dist, roadMask, s);
   float streetCov = 0.0;

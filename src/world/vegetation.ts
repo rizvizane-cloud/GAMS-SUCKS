@@ -1,14 +1,16 @@
 /**
- * Instanced vegetation: conifers, broadleaf trees, shrubs, rocks.
+ * Instanced vegetation: spruce, pine, oak, columnar (poplar / birch) trees, shrubs, rocks.
  *  - Placement is generated per cell (deterministic, in the worker pool) from the shared land-cover model.
- *  - Near (< ~330 m): low-poly 3D instances. Mid/far: procedural camera-facing billboards (alpha-tested shapes
- *    computed in the fragment shader), tier A = individual trees to ~1.5 km, tier B = big "stand" billboards to ~7 km.
+ *  - Near (< ~330 m): low-poly 3D instances that CAST shadows into the key light's shadow map (custom instanced depth
+ *    material, within ~170 m of the camera). Mid/far: procedural camera-facing billboards (alpha-tested shapes computed in
+ *    the fragment shader) with the same colours / seasonal tint as the 3D models, tier A = individual trees to ~1.5 km,
+ *    tier B = big "stand" billboards to ~7 km.
  *  - Per-instance randomised LOD thresholds avoid visible popping rings. Wind sway in the vertex shader.
- *  - 6 draw calls total: 4 near meshes + 2 billboard meshes (instance data is merged per species).
+ *  - 8 draw calls total: 6 near meshes + 2 billboard meshes (instance data is merged per species group).
  */
 import * as THREE from 'three';
 import { GenPool } from './genPool';
-import { buildBroadleaf, buildConifer, buildRock, buildShrub } from './vegGeometry';
+import { buildBroadleaf, buildConifer, buildPine, buildRock, buildShrub, buildSlender } from './vegGeometry';
 import { CELL_FAR, CELL_TREE, CELL_UNDER, CellType, VEG_REC } from './vegGen';
 import { GLSL_LIGHT_UNIFORMS, GLSL_NOISE, GLSL_LIGHTING } from './glslCommon';
 import { sharedUniforms, type WorldUniforms } from './uniforms';
@@ -21,8 +23,9 @@ const NEAR_TREE = 300;
 const NEAR_SHRUB = 230;
 const NEAR_ROCK = 420;
 const TIER_SPLIT = 1500;
+const SHADOW_DIST = 170;
 
-const CAP_NEAR = 14000;
+const CAP_NEAR = 12000;
 const CAP_SHRUB = 16000;
 const CAP_ROCK = 9000;
 const CAP_BB = 140000;
@@ -38,6 +41,19 @@ interface Cell {
   lastUsed: number;
 }
 
+/** seasonal foliage tint: autumn patches and yellower greens, shared by 3D trees and billboards */
+const SEASON = /* glsl */ `
+vec3 foliageSeason_(vec3 col, vec2 xz, float r, float broad){
+  float green = step(col.r * 1.12, col.g);
+  float a = smoothstep(0.56, 0.84, noise2_(xz * 0.00032 + 4.0) + 0.2 * (r - 0.5)) * broad * green;
+  float y = smoothstep(0.42, 0.72, noise2_(xz * 0.0014 + 9.0)) * broad * green;
+  vec3 autumn = mix(vec3(2.6, 1.35, 0.3), vec3(2.8, 0.7, 0.25), fract(r * 7.13));
+  col = mix(col, col * autumn, a);
+  col *= mix(vec3(1.0), vec3(1.25, 1.12, 0.62), y * 0.55);
+  return col;
+}
+`;
+
 const nearVert = /* glsl */ `
 attribute vec3 color;
 attribute vec4 iPos;
@@ -49,6 +65,7 @@ uniform vec3 uOffset;
 varying vec3 vCol;
 varying vec3 vNormalW;
 varying vec3 vWorldPos;
+varying float vTint;
 #include <fog_pars_vertex>
 #include <logdepthbuf_pars_vertex>
 void main(){
@@ -56,6 +73,7 @@ void main(){
   float scale = iPos.w;
   float dist = distance(base, cameraPosition - uOffset);
   float cutoff = uNearMax * (0.85 + 0.3 * iAux.y);
+  vTint = iAux.y;
   if (dist > cutoff) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0); vNormalW = vec3(0,1,0); vWorldPos = base; return; }
   float c = cos(iAux.x), s = sin(iAux.x);
   vec3 p = position;
@@ -68,12 +86,10 @@ void main(){
   float gust = 0.6 + 0.4 * sin(t * 0.37 + base.x * 0.01);
   vec2 wind = vec2(sin(t * 1.3 + base.x * 0.05 + base.z * 0.031), cos(t * 1.1 + base.z * 0.047 + base.x * 0.02)) * gust;
   p.xz += wind * (uSway * hf * hf);
-  // leaf flutter
   p += n * (0.012 * uSway * hf * sin(t * 6.0 + position.x * 31.0 + position.z * 27.0 + iAux.y * 20.0));
   vec3 wp = (modelMatrix * vec4(base + p * scale, 1.0)).xyz;
   vCol = color * (0.82 + 0.36 * iAux.y) * vec3(1.0 + 0.1 * (iAux.y - 0.5), 1.0, 1.0 - 0.15 * (iAux.y - 0.5));
-  vNormalW = n;
-  wp = (modelMatrix * vec4(wp, 1.0)).xyz;
+  vNormalW = normalize(mat3(modelMatrix) * n);
   vWorldPos = wp;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
@@ -86,10 +102,13 @@ const nearFrag = /* glsl */ `
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
+${SEASON}
 uniform float uRough;
+uniform float uBroad;
 varying vec3 vCol;
 varying vec3 vNormalW;
 varying vec3 vWorldPos;
+varying float vTint;
 #include <fog_pars_fragment>
 #include <logdepthbuf_pars_fragment>
 void main(){
@@ -99,10 +118,13 @@ void main(){
   vec3 V = normalize(cameraPosition - vWorldPos);
   float grain = noise3_(vWorldPos * 6.0);
   vec3 alb = vCol * (0.88 + 0.24 * grain);
-  vec3 col = shadePBR_(alb, N, V, uRough, 0.03, 1.0, 1.0, 0.0);
-  // leaf translucency
+  alb = foliageSeason_(alb, vWorldPos.xz - uOffset.xz, vTint, uBroad);
+  float occ = 1.0;
+  float cs = cloudShadow_(vWorldPos.xz - uOffset.xz);
+  vec3 col = shadePBR_(alb, N, V, uRough, 0.03, occ, cs, 0.0);
   float tr = max(dot(-N, normalize(uSunDir)), 0.0) * max(dot(-V, normalize(uSunDir)), 0.0);
-  col += uSunColor * alb * vec3(0.8, 1.0, 0.4) * tr * 0.35 * step(0.5, uRough * 2.0);
+  col += uSunColor * alb * vec3(0.8, 1.0, 0.4) * tr * 0.35 * step(0.5, uRough * 2.0) * cs;
+  if (uWet > 0.001) col *= 1.0 - 0.18 * uWet;
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -122,6 +144,7 @@ uniform float uTime;
 uniform vec3 uOffset;
 varying vec2 vUv;
 varying float vTint;
+varying float vWs;
 varying vec3 vRight;
 varying vec3 vToCam;
 varying vec3 vWorldPos;
@@ -137,7 +160,8 @@ void main(){
   bool cull = false;
   if (iAux.w < 0.5) { cull = dist < uNearCut * (0.85 + 0.3 * r) || dist > split; }
   else { cull = dist < split; }
-  if (cull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vTint = 0.0; vRight = vec3(1,0,0); vToCam = vec3(0,0,1); vWorldPos = base; return; }
+  vTint = r; vWs = iAux.z;
+  if (cull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vRight = vec3(1,0,0); vToCam = vec3(0,0,1); vWorldPos = base; return; }
   vec2 d = normalize(toCam.xz + vec2(1e-4));
   vec3 right = vec3(d.y, 0.0, -d.x);
   float w = scale * uWidth * iAux.z;
@@ -146,9 +170,9 @@ void main(){
   vec2 wind = vec2(sin(t * 1.3 + base.x * 0.05 + base.z * 0.031), cos(t * 1.1 + base.z * 0.047)) * (0.6 + 0.4 * sin(t * 0.37 + base.x * 0.01));
   wp.xz += wind * uSway * corner.y * corner.y * scale;
   vUv = vec2(corner.x + 0.5, corner.y);
-  vTint = r;
   vRight = right;
   vToCam = vec3(d.x, 0.0, d.y);
+  wp = (modelMatrix * vec4(wp, 1.0)).xyz;
   vWorldPos = wp;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
@@ -161,9 +185,11 @@ const bbFrag = /* glsl */ `
 ${GLSL_LIGHT_UNIFORMS}
 ${GLSL_NOISE}
 ${GLSL_LIGHTING}
+${SEASON}
 uniform float uKind;   // 0 conifer, 1 broadleaf
 varying vec2 vUv;
 varying float vTint;
+varying float vWs;
 varying vec3 vRight;
 varying vec3 vToCam;
 varying vec3 vWorldPos;
@@ -178,9 +204,10 @@ void main(){
   float ns2 = noise2_(uv * 38.0 + vTint * 17.0);
   float inside = 0.0;
   float shadeY = 0.0;
+  float slender = 1.0 - smoothstep(0.55, 0.9, vWs);
   if (uKind < 0.5) {
-    // conifer: stacked tiers
-    float tiers = 5.0;
+    // conifer: stacked tiers (pines show a bare trunk with an umbrella crown instead)
+    float tiers = 7.0;
     float ty = fract(y * tiers * 0.82 + 0.05);
     float half_ = 0.5 * (1.0 - smoothstep(0.1, 1.0, y)) * (0.78 + 0.28 * (1.0 - ty)) ;
     half_ = max(half_, 0.0) * (0.9 + 0.25 * ns);
@@ -188,8 +215,9 @@ void main(){
     inside = max(inside, step(abs(x), 0.03) * step(y, 0.14));
     shadeY = ty;
   } else {
-    // broadleaf: lumpy crown on a trunk
-    vec2 q = vec2(x / 0.5, (y - 0.62) / 0.38);
+    // broadleaf: lumpy crown on a trunk; slender (poplar / birch) crowns are tall ellipses
+    float cy = mix(0.62, 0.62, slender);
+    vec2 q = vec2(x / 0.5, (y - cy) / mix(0.38, 0.4, slender));
     float rr = length(q) + (ns - 0.5) * 0.35 + (ns2 - 0.5) * 0.12;
     inside = step(rr, 1.0);
     inside = max(inside, step(abs(x), 0.035) * step(y, 0.34));
@@ -197,7 +225,6 @@ void main(){
   }
   if (inside < 0.5) discard;
   vec3 V = normalize(cameraPosition - vWorldPos);
-  // synthetic round normal
   vec3 up = vec3(0.0, 1.0, 0.0);
   vec3 N = normalize(vRight * x * 1.7 + up * (y - 0.45) * 0.9 + vToCam * 0.75);
   vec3 base;
@@ -205,10 +232,13 @@ void main(){
   else base = mix(vec3(0.022, 0.055, 0.015), vec3(0.055, 0.105, 0.028), smoothstep(0.35, 0.95, y));
   base *= (0.82 + 0.36 * vTint) * (0.75 + 0.5 * ns);
   base *= 0.7 + 0.3 * shadeY;
-  if (y < 0.3 && uKind > 0.5 && abs(x) < 0.04) base = vec3(0.1, 0.07, 0.05);
-  vec3 col = shadePBR_(base, N, V, 0.9, 0.03, 0.55 + 0.45 * smoothstep(0.0, 0.8, y), 1.0, 0.0);
+  base = foliageSeason_(base, vWorldPos.xz - uOffset.xz, vTint, uKind);
+  if (y < 0.3 && uKind > 0.5 && abs(x) < 0.04) base = mix(vec3(0.1, 0.07, 0.05), vec3(0.5, 0.48, 0.44), slender);
+  float cs = cloudShadow_(vWorldPos.xz - uOffset.xz);
+  vec3 col = shadePBR_(base, N, V, 0.9, 0.03, 0.55 + 0.45 * smoothstep(0.0, 0.8, y), cs, 0.0);
   float tr = max(dot(-N, normalize(uSunDir)), 0.0) * max(dot(-V, normalize(uSunDir)), 0.0);
-  col += uSunColor * base * vec3(0.8, 1.0, 0.4) * tr * 0.3;
+  col += uSunColor * base * vec3(0.8, 1.0, 0.4) * tr * 0.3 * cs;
+  if (uWet > 0.001) col *= 1.0 - 0.18 * uWet;
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -240,16 +270,18 @@ class InstBuf {
     a[d + 4] = src[o + 4]; a[d + 5] = src[o + 5]; a[d + 6] = src[o + 6]; a[d + 7] = tier;
     this.count++;
   }
-  commit() { this.buffer.addUpdateRange(0, this.count * VEG_REC); this.buffer.needsUpdate = true; }
+  commit() { this.buffer.clearUpdateRanges?.(); this.buffer.addUpdateRange(0, Math.max(1, this.count) * VEG_REC); this.buffer.needsUpdate = true; }
 }
+
+type BufName = 'con' | 'pine' | 'broad' | 'slender' | 'shrub' | 'rock' | 'bbCon' | 'bbBroad';
 
 export class Vegetation {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
   private pool: GenPool;
   private geoms: THREE.BufferGeometry[] = [];
-  private mats: THREE.ShaderMaterial[] = [];
-  private bufs: Record<'con' | 'broad' | 'shrub' | 'rock' | 'bbCon' | 'bbBroad', InstBuf>;
+  private mats: THREE.Material[] = [];
+  private bufs: Record<BufName, InstBuf>;
   private meshes: THREE.Mesh[] = [];
   private frame = 0;
   private queue: Cell[] = [];
@@ -258,6 +290,7 @@ export class Vegetation {
   private lastRebuild = -10;
   private lastNearPos = new THREE.Vector3(1e9, 0, 0);
   private time = 0;
+  private camRef = { value: new THREE.Vector3() };
   enabled = true;
   stats = { cells: 0, pendingCells: 0, treesNear: 0, billboards: 0 };
 
@@ -265,10 +298,44 @@ export class Vegetation {
     this.pool = pool;
     this.group.name = 'vegetation';
     this.bufs = {
-      con: new InstBuf(CAP_NEAR), broad: new InstBuf(CAP_NEAR), shrub: new InstBuf(CAP_SHRUB), rock: new InstBuf(CAP_ROCK),
-      bbCon: new InstBuf(CAP_BB), bbBroad: new InstBuf(CAP_BB),
+      con: new InstBuf(CAP_NEAR), pine: new InstBuf(CAP_NEAR), broad: new InstBuf(CAP_NEAR), slender: new InstBuf(CAP_NEAR),
+      shrub: new InstBuf(CAP_SHRUB), rock: new InstBuf(CAP_ROCK), bbCon: new InstBuf(CAP_BB), bbBroad: new InstBuf(CAP_BB),
     };
-    const addNear = (geo: THREE.BufferGeometry, buf: InstBuf, nearMax: number, sway: number, rough: number, name: string) => {
+    const depthMat = (sway: number) => {
+      // instanced depth material so trees cast shadows into the key light's shadow map (near the camera only)
+      const m = new THREE.MeshDepthMaterial();
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uSway = { value: sway };
+        shader.uniforms.uTime = u.time;
+        shader.uniforms.uOffset = u.offset;
+        shader.uniforms.uCamPos = this.camRef;
+        shader.uniforms.uShadowMax = { value: SHADOW_DIST };
+        shader.vertexShader = `attribute vec4 iPos;\nattribute vec4 iAux;\nuniform float uSway;\nuniform float uTime;\nuniform float uShadowMax;\nuniform vec3 uCamPos;\n` + shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+          vec3 transformed;
+          {
+            vec3 base = iPos.xyz;
+            float scale = iPos.w;
+            float dd = distance(base, uCamPos);
+            if (dd > uShadowMax * (0.85 + 0.3 * iAux.y)) { transformed = vec3(1.0e9); }
+            else {
+              float c = cos(iAux.x), s = sin(iAux.x);
+              vec3 p = position;
+              p.xz *= iAux.z;
+              p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+              float hf = max(position.y, 0.0);
+              float gust = 0.6 + 0.4 * sin(uTime * 0.37 + base.x * 0.01);
+              vec2 wind = vec2(sin(uTime * 1.3 + base.x * 0.05 + base.z * 0.031), cos(uTime * 1.1 + base.z * 0.047 + base.x * 0.02)) * gust;
+              p.xz += wind * (uSway * hf * hf);
+              transformed = base + p * scale;
+            }
+          }`,
+        );
+      };
+      return m;
+    };
+    const addNear = (geo: THREE.BufferGeometry, buf: InstBuf, nearMax: number, sway: number, rough: number, broad: number, name: string, casts: boolean) => {
       const g = new THREE.InstancedBufferGeometry();
       g.index = geo.index;
       g.setAttribute('position', geo.getAttribute('position'));
@@ -279,23 +346,31 @@ export class Vegetation {
       g.instanceCount = 0;
       const mat = new THREE.ShaderMaterial({
         name, vertexShader: nearVert, fragmentShader: nearFrag, fog: true, side: THREE.DoubleSide,
-        uniforms: makeUniforms(u, { uNearMax: { value: nearMax }, uSway: { value: sway }, uRough: { value: rough } }),
+        uniforms: makeUniforms(u, { uNearMax: { value: nearMax }, uSway: { value: sway }, uRough: { value: rough }, uBroad: { value: broad } }),
       });
       const mesh = new THREE.Mesh(g, mat);
       mesh.frustumCulled = false;
       mesh.name = name;
+      if (casts) {
+        mesh.castShadow = true;
+        const dm = depthMat(sway);
+        mesh.customDepthMaterial = dm;
+        this.mats.push(dm);
+      }
       this.group.add(mesh);
       this.geoms.push(g, geo);
       this.mats.push(mat);
-      register?.(mat);
       this.meshes.push(mesh);
+      register?.(mat);
       return g;
     };
-    const gCon = addNear(buildConifer(), this.bufs.con, NEAR_TREE, 0.05, 0.9, 'conifers');
-    const gBroad = addNear(buildBroadleaf(), this.bufs.broad, NEAR_TREE, 0.08, 0.9, 'broadleafs');
-    const gShrub = addNear(buildShrub(), this.bufs.shrub, NEAR_SHRUB, 0.1, 0.9, 'shrubs');
-    const gRock = addNear(buildRock(), this.bufs.rock, NEAR_ROCK, 0.0, 0.85, 'rocks');
-    this.nearGeoms = [gCon, gBroad, gShrub, gRock];
+    const gCon = addNear(buildConifer(), this.bufs.con, NEAR_TREE, 0.05, 0.9, 0, 'conifers', true);
+    const gPine = addNear(buildPine(), this.bufs.pine, NEAR_TREE, 0.05, 0.9, 0, 'pines', true);
+    const gBroad = addNear(buildBroadleaf(), this.bufs.broad, NEAR_TREE, 0.08, 0.9, 1, 'broadleafs', true);
+    const gSlender = addNear(buildSlender(), this.bufs.slender, NEAR_TREE, 0.09, 0.9, 1, 'slender-trees', true);
+    const gShrub = addNear(buildShrub(), this.bufs.shrub, NEAR_SHRUB, 0.1, 0.9, 1, 'shrubs', false);
+    const gRock = addNear(buildRock(), this.bufs.rock, NEAR_ROCK, 0.0, 0.85, 0, 'rocks', false);
+    this.nearGeoms = [gCon, gPine, gBroad, gSlender, gShrub, gRock];
 
     const corners = new Float32Array([-0.5, 0, 0.5, 0, 0.5, 1, -0.5, 1]);
     const addBB = (buf: InstBuf, kind: number, width: number, name: string) => {
@@ -319,6 +394,7 @@ export class Vegetation {
       this.geoms.push(g);
       this.mats.push(mat);
       this.meshes.push(mesh);
+      register?.(mat);
       return g;
     };
     this.bbGeoms = [addBB(this.bufs.bbCon, 0, 0.52, 'conifer-billboards'), addBB(this.bufs.bbBroad, 1, 0.95, 'broadleaf-billboards')];
@@ -350,6 +426,7 @@ export class Vegetation {
     this.time += dt;
     const cp = this.cp.setFromMatrixPosition(camera.matrixWorld);
     if (parentMatrix) cp.applyMatrix4(this.inv.copy(parentMatrix).invert());
+    this.camRef.value.copy(cp);
 
     // gather wanted cells (only re-evaluated every few frames)
     if (this.frame % 6 === 1) {
@@ -371,7 +448,6 @@ export class Vegetation {
       want.sort((a, b) => Math.hypot(a.cx - cp.x, a.cz - cp.z) - Math.hypot(b.cx - cp.x, b.cz - cp.z));
       this.queue = want;
       this.stats.pendingCells = want.length;
-      // evict far-away cells
       if (this.cells.size > 2600) {
         for (const [k, c] of this.cells) {
           if (c.state === 2 && this.frame - c.lastUsed > 600) { this.cells.delete(k); this.dirtyBB = true; }
@@ -411,7 +487,7 @@ export class Vegetation {
 
   private rebuild(cp: THREE.Vector3, bb: boolean) {
     const b = this.bufs;
-    b.con.reset(); b.broad.reset(); b.shrub.reset(); b.rock.reset();
+    b.con.reset(); b.pine.reset(); b.broad.reset(); b.slender.reset(); b.shrub.reset(); b.rock.reset();
     if (bb) { b.bbCon.reset(); b.bbBroad.reset(); }
     let cellCount = 0;
     for (const c of this.cells.values()) {
@@ -423,8 +499,13 @@ export class Vegetation {
         const near3D = dist < NEAR_TREE * 1.15 + CELL_TREE * 0.75;
         for (let o = 0; o < d.length; o += VEG_REC) {
           const sp = d[o + 7];
-          if (near3D) (sp === 0 ? b.con : b.broad).push(d, o, 0);
-          if (bb) (sp === 0 ? b.bbCon : b.bbBroad).push(d, o, 0);
+          if (near3D) {
+            if (sp === 0) b.con.push(d, o, 0);
+            else if (sp === 4) b.pine.push(d, o, 0);
+            else if (sp === 1) b.broad.push(d, o, 0);
+            else b.slender.push(d, o, 0);
+          }
+          if (bb) ((sp === 0 || sp === 4) ? b.bbCon : b.bbBroad).push(d, o, 0);
         }
       } else if (c.type === CellType.Far) {
         if (bb) for (let o = 0; o < d.length; o += VEG_REC) (d[o + 7] === 0 ? b.bbCon : b.bbBroad).push(d, o, 1);
@@ -437,13 +518,13 @@ export class Vegetation {
       }
     }
     const list: [InstBuf, THREE.InstancedBufferGeometry][] = [
-      [b.con, this.nearGeoms[0]], [b.broad, this.nearGeoms[1]], [b.shrub, this.nearGeoms[2]], [b.rock, this.nearGeoms[3]],
+      [b.con, this.nearGeoms[0]], [b.pine, this.nearGeoms[1]], [b.broad, this.nearGeoms[2]], [b.slender, this.nearGeoms[3]],
+      [b.shrub, this.nearGeoms[4]], [b.rock, this.nearGeoms[5]],
     ];
     if (bb) { list.push([b.bbCon, this.bbGeoms[0]], [b.bbBroad, this.bbGeoms[1]]); }
-    // all share one interleaved buffer per InstBuf; commit once per buffer
     for (const [buf, g] of list) { buf.commit(); g.instanceCount = buf.count; }
     this.stats.cells = cellCount;
-    this.stats.treesNear = b.con.count + b.broad.count;
+    this.stats.treesNear = b.con.count + b.pine.count + b.broad.count + b.slender.count;
     this.stats.billboards = b.bbCon.count + b.bbBroad.count;
   }
 

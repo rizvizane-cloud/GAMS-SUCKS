@@ -40,7 +40,7 @@ export const CORVID_N200 = buildAirliner(info, {
     tsfc0: 0.36, tsfcMach: 1.06, idleFuelKgH: 330,
     n2Idle: 60, n2Max: 98, n1Idle: 21, n1Max: 100,
     accelLow: 4.5, accelHigh: 9, decel: 14,
-    reverseFrac: 0.55, reverseLevel: 0.85, reverserDeployS: 1.7, reverserStowS: 2.0, autoStowKt: 60,
+    reverseFrac: 0.62, reverseLevel: 0.85, reverserDeployS: 1.7, reverserStowS: 2.0, autoStowKt: 60,
     windmillCd: 0.15, egtIdle: 390, egtMax: 820,
   },
   gear: { noseStroke: 0.40, mainStroke: 0.45, staticFrac: 0.55, zetaComp: 0.45, zetaExt: 1.1, maxLoadFactor: 3.2 },

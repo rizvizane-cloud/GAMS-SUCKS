@@ -153,7 +153,14 @@ export function buildFuselage(spec: Spec, m: FuselageMats): FuselageResult {
     });
     orientOutward(geo, new Vector3(0, Fp.top - Fp.h * 0.4, 0));
     paint(geo, KIND.FUSE);
-    fairingMesh = new Mesh(geo, m.paint);
+    let fgeo: BufferGeometry = geo;
+    if (Fp.h > 0) {
+      // lid: closes the canoe at its top line so nothing is visible through it aft of the wing
+      const lid = grid(NUF, fArr.length - 1, (i, j) => { const p = fairingObj!.point(fArr[j], (i / NUF) * 2 - 1); return [p[0], Fp.top + 0.004, p[2]]; });
+      orientOutward(lid, new Vector3(0, Fp.top - 2, 0));
+      fgeo = mergeG([std(geo), std(paint(lid, KIND.FUSE))]);
+    }
+    fairingMesh = new Mesh(fgeo, m.paint);
     fairingMesh.name = 'wing-body-fairing'; fairingMesh.castShadow = true; fairingMesh.receiveShadow = true;
   }
 
