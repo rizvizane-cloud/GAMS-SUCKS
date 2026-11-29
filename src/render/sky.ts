@@ -249,7 +249,8 @@ export function createSky(scene: Scene): Sky {
 
       // key light (dimmed by an overcast deck; shadows soften with it)
       const keyDir = _keyDir.set(st.keyDir[0], st.keyDir[1], st.keyDir[2]).normalize();
-      const sunDim = 1 - 0.9 * oc;
+      const dim = 1 - 0.5 * (weather.active ? w.darken : 0) * dayW;        // thick storm cloud also swallows diffuse light
+      const sunDim = (1 - 0.9 * oc) * dim;
       sunLight.color.setRGB(st.keyColor[0] * sunDim, st.keyColor[1] * sunDim, st.keyColor[2] * sunDim);
       sunLight.intensity = 1;
       shadow.intensity = 1 - 0.92 * oc;
@@ -271,7 +272,7 @@ export function createSky(scene: Scene): Sky {
 
       // hemisphere / ambient: an overcast deck turns the sun's energy into diffuse sky light; lightning adds a blue-white pulse
       const iblOn = envTarget !== null;
-      const ambBoost = 1 + 1.7 * oc * dayW;
+      const ambBoost = (1 + 0.95 * oc * dayW) * dim;
       const ambScale = (iblOn ? 0 : 1) * ambBoost;
       hemiLight.color.setRGB(st.skyIrradiance[0], st.skyIrradiance[1], st.skyIrradiance[2]);
       hemiLight.groundColor.setRGB(st.groundIrradiance[0], st.groundIrradiance[1], st.groundIrradiance[2]);
@@ -293,8 +294,8 @@ export function createSky(scene: Scene): Sky {
       if (oc > 0 || flash > 0) {
         const l = (fog.color.r + fog.color.g + fog.color.b) / 3;
         fog.color.lerp(tmpColor.setRGB(l * 0.92, l * 0.96, l * 1.02), oc * 0.55 * dayW);
-        fog.color.multiplyScalar(1 - 0.25 * oc * dayW);
-        fog.color.addScalar(flash * 1.6 / Math.max(st.exposure * 3, 0.6));
+        fog.color.multiplyScalar((1 - 0.25 * oc * dayW) * dim);
+        fog.color.addScalar(flash * 0.9 / Math.max(st.exposure * 3, 0.6));
       }
       const insideSt = weather.insideStratus;
       fog.density = fogDensityForVisibility(vis);
@@ -311,8 +312,8 @@ export function createSky(scene: Scene): Sky {
       // clouds (cumulus) + weather (stratus, rain, lightning, fog bank, wetness)
       tmpColor.copy(fog.color);
       clouds.origin.copy(sky.originOffset);
-      cloudSun.setRGB(st.cloudSunColor[0], st.cloudSunColor[1], st.cloudSunColor[2]).multiplyScalar(1 - 0.55 * oc);
-      cloudAmb.setRGB(st.cloudAmbient[0], st.cloudAmbient[1], st.cloudAmbient[2]).multiplyScalar(1 + 0.4 * oc);
+      cloudSun.setRGB(st.cloudSunColor[0], st.cloudSunColor[1], st.cloudSunColor[2]).multiplyScalar((1 - 0.55 * oc) * dim);
+      cloudAmb.setRGB(st.cloudAmbient[0], st.cloudAmbient[1], st.cloudAmbient[2]).multiplyScalar((1 + 0.4 * oc) * dim);
       weather.update({
         dt, camera, viewport: renderer ? renderer.getDrawingBufferSize(_vp) : _vp.set(960, 540), originOffset: sky.originOffset,
         sunDir: keyDir, sunColor: cloudSun, ambient: cloudAmb, fogColor: tmpColor, fogDensity: fog.density, groundElevation: sky.groundElevation,
@@ -326,7 +327,7 @@ export function createSky(scene: Scene): Sky {
       const ocMoved = Math.abs(envOvercast - oc) > 0.06;
       const fast = sunElev < 0.12 && sunElev > -0.12;                         // twilight: colours change quickly
       if (sunMoved || altMoved || ocMoved || envAge > (fast ? 8 : 20)) envDirty = true;
-      hooks.exposure = st.exposure * (1 + 0.45 * oc * dayW);
+      hooks.exposure = st.exposure * (1 + 0.45 * oc * dayW) * (1 + 0.15 * (weather.active ? w.darken : 0) * dayW);
       renderState.night = st.night;
 
       // post-stack feed

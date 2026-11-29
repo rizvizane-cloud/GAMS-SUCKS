@@ -86,7 +86,7 @@ varying float vType;
 
 vec3 wallPalette_(int mat, float r){
   if (mat == 0) return mix(vec3(0.30, 0.30, 0.31), vec3(0.50, 0.47, 0.42), r);
-  if (mat == 2) return mix(vec3(0.26, 0.15, 0.11), vec3(0.36, 0.25, 0.19), r);
+  if (mat == 2) return mix(vec3(0.2, 0.125, 0.1), vec3(0.3, 0.21, 0.17), r);
   if (mat == 3) {
     if (r < 0.2) return vec3(0.55, 0.5, 0.4);
     if (r < 0.4) return vec3(0.6, 0.58, 0.52);
@@ -137,7 +137,7 @@ void main(){
   } else if (gablePlane > 0.5) {
     // pitched roof: tiles / slate
     float pick = fract(seed * 13.7);
-    vec3 tile = pick < 0.4 ? vec3(0.30, 0.10, 0.06) : (pick < 0.65 ? vec3(0.09, 0.09, 0.11) : (pick < 0.85 ? vec3(0.2, 0.12, 0.08) : vec3(0.15, 0.17, 0.14)));
+    vec3 tile = pick < 0.4 ? vec3(0.22, 0.075, 0.045) : (pick < 0.65 ? vec3(0.07, 0.07, 0.085) : (pick < 0.85 ? vec3(0.15, 0.09, 0.06) : vec3(0.11, 0.125, 0.105)));
     if (mat == 4) tile = vec3(0.30, 0.31, 0.33);
     float rows = 0.5 + 0.5 * sin(vLocal.z * 7.0 * sign(vNL.z) + vLocal.y * 9.0);
     albedo = tile * (0.8 + 0.3 * noise2_(vLocal.xz * 3.0 + seed * 9.0)) * (0.9 + 0.1 * rows);

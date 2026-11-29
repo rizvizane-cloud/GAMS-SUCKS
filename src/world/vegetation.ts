@@ -45,10 +45,10 @@ interface Cell {
 const SEASON = /* glsl */ `
 vec3 foliageSeason_(vec3 col, vec2 xz, float r, float broad){
   float green = step(col.r * 1.12, col.g);
-  float a = smoothstep(0.56, 0.84, noise2_(xz * 0.00032 + 4.0) + 0.2 * (r - 0.5)) * broad * green;
+  float a = smoothstep(0.66, 0.9, noise2_(xz * 0.00032 + 4.0) + 0.25 * (r - 0.5)) * broad * green;
   float y = smoothstep(0.42, 0.72, noise2_(xz * 0.0014 + 9.0)) * broad * green;
-  vec3 autumn = mix(vec3(2.6, 1.35, 0.3), vec3(2.8, 0.7, 0.25), fract(r * 7.13));
-  col = mix(col, col * autumn, a);
+  vec3 autumn = mix(vec3(2.0, 1.25, 0.4), vec3(2.3, 0.85, 0.35), fract(r * 7.13));
+  col = mix(col, col * autumn, a * 0.85);
   col *= mix(vec3(1.0), vec3(1.25, 1.12, 0.62), y * 0.55);
   return col;
 }

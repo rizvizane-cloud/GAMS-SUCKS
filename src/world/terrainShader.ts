@@ -277,6 +277,9 @@ void airfieldCommon_(vec2 p, vec3 sd, float halfLen, float halfW, int dA0, int d
   gravel = mix(gravel, vec3(0.1, 0.1, 0.1), 0.45 * (1.0 - smoothstep(0.0, 9.0, sdRwy)) );
   s.albedo = mix(s.albedo, gravel, sh * 0.8);
   s.albedo = mix(s.albedo, pc, pv);
+  // night: floodlit apron, lit service roads, faint glow on taxiways
+  float flood = pA * (1.0 - pT) * 0.5 * smoothstep(0.0, 18.0, -sd.y) + pR * (1.0 - max(pT, pA)) * 0.12 + pT * 0.018;
+  s.emis += pc * vec3(1.0, 0.84, 0.58) * flood * uLights * 1.4;
   s.rough = mix(s.rough, mix(0.88, 0.55, paint), pv);
   s.f0 = mix(s.f0, 0.045, pv);
   s.wet = max(s.wet, pv);
@@ -516,7 +519,8 @@ void main(){
   grass = mix(grass, gLush, smoothstep(0.5, 0.88, mo));
   float asp = Ng.z * (1.0 - Ng.y) * 5.0;
   grass = mix(grass, gDry * 0.85, clamp(asp, 0.0, 1.0) * 0.4);
-  grass *= 0.82 + 0.36 * nX.x;
+  grass *= 0.74 + 0.55 * nX.x;
+  grass *= 0.86 + 0.28 * nL.x;
   grass = mix(grass, gHeath, smoothstep(520.0, 1300.0, h) * 0.55 * (0.6 + 0.4 * nM.x));
   grass = mix(grass, vec3(0.1, 0.115, 0.06), smoothstep(1000.0, 1600.0, h) * 0.5);
   grass *= 0.66 + 0.7 * mix(nS.x, stB, 0.5);
@@ -547,6 +551,10 @@ void main(){
   // farmland: rectangular fields aligned with the road lattice, crop rows, hedgerows
   float farm = vEnv.w;
   float fieldId = 0.0;
+  // lowland pastures / meadows are divided into the same lattice-aligned field system (hedges, tracks, varied hues)
+  float lowland = smoothstep(480.0, 260.0, h) * smoothstep(0.955, 0.985, Ng.y) * (1.0 - smoothstep(0.02, 0.2, urban)) * (1.0 - smoothstep(0.1, 0.5, forest))
+                * bw.x * smoothstep(2600.0, 4200.0, length(P.xz)) * (1.0 - riverC);
+  farm = max(farm, 0.85 * lowland);
   if (farm > 0.02) {
     vec2 wv = roadWarp_(P.xz);
     vec2 pitch = vec2(${ROAD_PX.toFixed(1)}, ${ROAD_PZ.toFixed(1)});
@@ -571,14 +579,17 @@ void main(){
     fieldId = fh;
     vec3 crop;
     float isPlough = 0.0;
-    if (fh < 0.16) crop = vec3(0.17, 0.132, 0.054);            // ripe grain
-    else if (fh < 0.34) crop = vec3(0.050, 0.108, 0.024);      // young crop
-    else if (fh < 0.46) { crop = vec3(0.095, 0.062, 0.038); isPlough = 1.0; }   // ploughed
-    else if (fh < 0.68) crop = vec3(0.066, 0.104, 0.028);      // meadow
-    else if (fh < 0.78) crop = vec3(0.135, 0.112, 0.056);      // stubble
-    else if (fh < 0.85) crop = vec3(0.30, 0.235, 0.025);       // rapeseed bloom
-    else if (fh < 0.92) crop = vec3(0.04, 0.08, 0.04);         // dense dark crop
-    else crop = vec3(0.09, 0.075, 0.095);                      // fallow / lavender
+    if (fh < 0.11) crop = vec3(0.17, 0.132, 0.054);            // ripe grain
+    else if (fh < 0.24) crop = vec3(0.050, 0.108, 0.024);      // young crop
+    else if (fh < 0.33) { crop = vec3(0.095, 0.062, 0.038); isPlough = 1.0; }   // ploughed
+    else if (fh < 0.52) crop = vec3(0.066, 0.104, 0.028);      // meadow
+    else if (fh < 0.60) crop = vec3(0.135, 0.112, 0.056);      // stubble / hay
+    else if (fh < 0.65) crop = vec3(0.30, 0.235, 0.025);       // rapeseed bloom
+    else if (fh < 0.72) crop = vec3(0.04, 0.08, 0.04);         // dense dark crop
+    else if (fh < 0.76) crop = vec3(0.09, 0.075, 0.095);       // fallow / lavender
+    else if (fh < 0.88) crop = vec3(0.105, 0.108, 0.036);      // dry olive pasture
+    else crop = vec3(0.036, 0.088, 0.016);                     // lush deep pasture
+    crop *= vec3(1.0 + 0.16 * (fh2 - 0.5), 1.0, 1.0 - 0.2 * (fh3 - 0.5));
     crop *= 0.86 + 0.28 * fh3;
     float rowCoord = (sCoord + sOff) * (ori > 0.5 ? 1.0 : 1.0);
     float rows = sin((ori > 0.5 ? P.x : P.z) * 7.2 * (0.9 + 0.2 * fh2) + fh2 * 40.0);
@@ -589,7 +600,9 @@ void main(){
     crop *= 1.0 - 0.15 * tram * (1.0 - smoothstep(40.0, 400.0, dist)) * (1.0 - isPlough);
     crop *= 0.82 + 0.36 * mix(nM.x, stA, 0.5);
     crop *= mix(1.0, 0.65 + 0.7 * nG.x, fineW * 0.8);
-    float hedge = 1.0 - smoothstep(0.7, 2.8 + 1.2 * nM.x, bd);
+    float hedge = 1.0 - smoothstep(1.2, 3.4 + 1.6 * nM.x, bd);
+    float track = (1.0 - smoothstep(0.4, 1.4, abs(bd - 5.2))) * step(0.72, fh2);
+    crop = mix(crop, vec3(0.2, 0.17, 0.12), track * 0.7 * (1.0 - hedge));
     crop = mix(crop, vec3(0.018, 0.040, 0.014) * (0.7 + 0.6 * nS.x), hedge * 0.92);
     grass = mix(grass, crop, smoothstep(0.1, 0.5, farm));
   }

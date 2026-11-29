@@ -436,36 +436,37 @@ vec3 applyGrade(vec3 c){
 
 // ---- windscreen droplets (original): static beads + running drops with trails. Returns refraction offset (xy) and mask (z) ----
 vec3 dropsLayer(vec2 uv, float t, float rain, float scale){
-  vec2 g = uv * vec2(14.0, 8.0) * scale;
+  vec2 g = uv * vec2(15.0, 8.5) * scale;
   vec2 id = floor(g), f = fract(g) - 0.5;
   vec2 h = hash22(id + scale * 7.0);
-  float life = fract(t * (0.02 + 0.03 * h.x) + h.y * 13.0);
-  float appear = smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.7, 1.0, life));
-  float present = step(h.x, rain * 0.9) * appear;
-  vec2 pos = (hash22(id * 1.7 + 3.1) - 0.5) * 0.45;
-  float r = 0.10 + 0.17 * hash12(id + 5.0);
+  float life = fract(t * (0.012 + 0.02 * h.x) + h.y * 13.0);
+  float appear = smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.8, 1.0, life));
+  float present = step(h.x, min(1.0, rain * 1.15)) * appear;
+  vec2 pos = (hash22(id * 1.7 + 3.1) - 0.5) * 0.4;
+  float r = 0.14 + 0.2 * hash12(id + 5.0);
   vec2 d = (f - pos) / r;
   float dl = length(d);
-  float m = smoothstep(1.0, 0.75, dl) * present;
-  vec2 n = -d * (1.0 - dl * dl) * m;           // lens: image is inverted inside the drop
-  return vec3(n * 0.55, m);
+  float m = smoothstep(1.0, 0.8, dl) * present;
+  vec2 n = -d * (1.0 - dl * dl * 0.6) * m;     // lens: the image is inverted inside the drop
+  return vec3(n * 0.9, m);
 }
 vec3 dropsRunning(vec2 uv, float t, float rain){
-  float cols = 22.0;
+  float cols = 13.0;
   float cx = floor(uv.x * cols);
   float rnd = hash12(vec2(cx, 17.0));
   float rnd2 = hash12(vec2(cx, 91.0));
-  float act = step(rnd2, rain * 0.75);
-  float speed = 0.04 + 0.08 * rnd;
+  float act = step(rnd2, min(1.0, rain * 1.0));
+  float speed = 0.035 + 0.06 * rnd;
   float y = 1.0 - fract(t * speed + rnd * 9.0);                 // head position (moves down)
-  float x = (fract(uv.x * cols) - 0.5) * 0.7 + (hash12(vec2(cx, 5.0)) - 0.5) * 0.3 + 0.03 * sin(uv.y * 40.0 + rnd * 20.0);
-  vec2 dv = vec2(x * (1.0 / cols) * 18.0, (uv.y - y) * 1.0);
-  float head = smoothstep(0.022, 0.0, length(vec2(x * 0.045, uv.y - y)));
-  float trailLen = 0.18 + 0.22 * rnd;
-  float below = uv.y - y;                                      // > 0: trail is ABOVE the head (the drop slid down)
-  float trail = smoothstep(trailLen, 0.0, below) * step(0.0, below) * smoothstep(0.012, 0.0, abs(x * 0.045)) * 0.55;
+  float xc = (hash12(vec2(cx, 5.0)) - 0.5) * 0.45 + 0.025 * sin(uv.y * 30.0 + rnd * 20.0);
+  float x = (fract(uv.x * cols) - 0.5) - xc;                     // -0.5 .. 0.5 across the column
+  float ar = 1.0 / cols;
+  float head = smoothstep(0.045, 0.01, length(vec2(x * ar * 1.0, (uv.y - y) * 0.55)) * 8.0);
+  float below = uv.y - y;                                        // > 0: the trail is ABOVE the head (the drop slid down)
+  float trailLen = 0.22 + 0.25 * rnd;
+  float trail = smoothstep(trailLen, 0.0, below) * step(0.0, below) * smoothstep(0.10, 0.0, abs(x)) * 0.7;
   float m = max(head, trail) * act;
-  return vec3(vec2(x, 0.02) * m * 0.9, m);
+  return vec3(vec2(x, below > 0.0 ? 0.0 : -0.4 * (1.0 - head)) * m * 0.5, m);
 }
 
 // ---- lens flare (procedural ghosts, halo, anamorphic streak) ----
@@ -477,7 +478,11 @@ vec3 lensFlare(vec2 uv){
   float dist = length(d);
   vec3 col = vec3(0.0);
   // veiling glare + soft core
-  col += uSunTint * (0.06 / (1.0 + dist * dist * 55.0) + 0.5 * exp(-dist * 9.0) * 0.12);
+  col += uSunTint * (0.16 / (1.0 + dist * dist * 160.0) + 0.09 / (1.0 + dist * dist * 14.0) + 0.55 * exp(-dist * 7.0) * 0.12);
+  // 8-point starburst from the aperture blades
+  float ang = atan(d.y, d.x);
+  float spikes = pow(abs(cos(ang * 4.0 + 0.4)), 24.0) + 0.6 * pow(abs(cos(ang * 4.0 + 1.18)), 40.0);
+  col += uSunTint * spikes * 0.060 / (1.0 + dist * 24.0) * exp(-dist * 2.2);
   // anamorphic streak
   col += vec3(0.45, 0.62, 1.0) * exp(-abs(d.y) * 70.0) * exp(-abs(d.x) * 2.2) * 0.075;
   // sun-centred halo ring
@@ -491,12 +496,12 @@ vec3 lensFlare(vec2 uv){
     float sz = i == 0 ? 0.075 : i == 1 ? 0.045 : i == 2 ? 0.12 : i == 3 ? 0.06 : i == 4 ? 0.04 : 0.15;
     vec2 gp = s * k;
     vec2 q = p - gp;
-    float hx = hexDist(q / sz);
-    float disc = smoothstep(1.0, 0.82, hx);
-    float rim = smoothstep(0.55, 0.95, hx) * disc;
+    float hx = mix(length(q / sz), hexDist(q / sz) * 1.05, 0.45);
+    float disc = smoothstep(1.0, 0.7, hx);
+    float rim = smoothstep(0.45, 0.92, hx) * disc;
     vec3 tint = i == 0 ? vec3(0.55, 0.8, 1.0) : i == 1 ? vec3(1.0, 0.75, 0.45) : i == 2 ? vec3(0.6, 1.0, 0.7) : i == 3 ? vec3(1.0, 0.55, 0.4) : i == 4 ? vec3(0.7, 0.6, 1.0) : vec3(1.0, 0.9, 0.6);
     float edge = 1.0 - smoothstep(0.35, 0.75, length(gp) / (0.5 * length(vec2(uAspect, 1.0))) );
-    col += tint * (0.012 * disc + 0.05 * rim) * (0.4 + 0.6 * edge) * (0.55 + 0.1 * fi);
+    col += tint * (0.008 * disc + 0.030 * rim) * (0.4 + 0.6 * edge) * (0.55 + 0.1 * fi);
   }
   return col;
 }
@@ -512,10 +517,10 @@ void main(){
     vec3 d1 = dropsLayer(wuv * 0.8, uDropPhase, uRain, 1.0);
     vec3 d2 = dropsLayer(wuv * 1.3 + 7.3, uDropPhase * 1.2, uRain, 2.3);
     vec3 dr = dropsRunning(vec2(uv.x * uAspect * 0.9, uv.y), uDropPhase, uRain);
-    refr = (d1.xy + d2.xy * 0.6 + dr.xy) * 0.045;
-    wet = clamp(d1.z + d2.z * 0.6 + dr.z, 0.0, 1.0);
+    refr = (d1.xy + d2.xy * 0.5 + dr.xy) * 0.022;
+    wet = clamp(d1.z + d2.z * 0.5 + dr.z, 0.0, 1.0);
     // film of fine mist on the glass
-    wet = max(wet, uRain * 0.10);
+    wet = max(wet, uRain * 0.16);
   }
   vec2 suv = uv + refr;
   // ---- sample the scene (with chromatic aberration) ----
@@ -567,7 +572,7 @@ void main(){
     // out-of-focus film of water on the glass: blend the blurred bloom-mip-sized neighbourhood in
     vec3 blur = vec3(0.0);
     for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; blur += texture2D(tScene, suv + vec2(cos(a), sin(a)) * 0.006 * (1.0 + float(i / 4))).rgb; }
-    col = mix(col, blur * (exposure / 8.0), wet * 0.55);
+    col = mix(col, blur * (exposure / 8.0), wet * 0.7);
   }
   // ---- god rays + lens flare ----
   if (uHasRays > 0.5) col += texture2D(tRays, uv).rgb * uRaysTint * uRays;

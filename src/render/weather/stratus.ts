@@ -65,13 +65,17 @@ void main(){
   float alpha = 1.0 - exp(-tau * (0.9 + 0.5 * uDark));
   float mu = dot(rd, uSunDir);
   vec3 col;
+  float thick = clamp(d * (0.30 + 0.95 * m), 0.0, 1.0);
   float thin = exp(-tau * 0.35);
+  float fineN = cloudNoise(p * 7.0 + vec2(5.0, 9.0), pix * 7.0);
+  vec3 amb = mix(uAmbient, vec3(dot(uAmbient, vec3(0.3333))), 0.72);
   if (uSide < 0.0) {
-    // underside: ambient-lit, darker where thick; sun leaks through thin parts with a forward lobe
+    // underside: ambient-lit grey, darker where thick, ragged brighter patches where thin; sun leaks through with a forward lobe
     float glow = pow(max(mu, 0.0), 6.0) * thin * 0.35 + pow(max(mu, 0.0), 40.0) * thin * 1.1;
-    col = uAmbient * (0.55 + 0.7 * (1.0 - d * 0.8)) * (1.0 - 0.45 * uDark) * (0.85 + 0.3 * m) + uSunColor * 0.045 * (0.3 + glow) * (1.0 - uDark);
+    float lightK = mix(1.55, 0.38, smoothstep(0.08, 0.95, thick)) * (0.82 + 0.36 * fineN);
+    col = amb * lightK * (1.0 - 0.5 * uDark) + uSunColor * 0.05 * (0.3 + glow) * (1.0 - uDark);
   } else {
-    col = uSunColor * 0.085 * (1.0 - 0.35 * d) * (1.0 - 0.5 * uDark) + uAmbient * 1.15;
+    col = uSunColor * 0.085 * (1.0 - 0.35 * d) * (1.0 - 0.5 * uDark) * (0.88 + 0.24 * fineN) + amb * 1.25;
   }
   col += vec3(0.7, 0.78, 1.0) * uFlash * (0.6 + 0.8 * d);
   // aerial perspective to the horizon, and the deck fades out at its rim

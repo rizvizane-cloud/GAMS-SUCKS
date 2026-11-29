@@ -109,7 +109,7 @@ function block(hf: Heightfield, kx: number, kz: number, cx: number, cz: number, 
       const seed = pcgHash21(kx * 11 + i, kz * 13);
       const gl = hf.heightAt(lcx, cz);
       if (!far) rec(lcx, gl, cz, 0, lw, podH, D - 3, 0, seed, mat === 1 ? 0 : mat, lit);
-      const tH = Math.max(TALL_MIN + 2, 24 + 200 * Math.pow(core, 1.6) * kscale * (0.35 + 0.65 * rr));
+      const tH = Math.max(TALL_MIN + 2, 26 + 300 * Math.pow(core, 2.0) * kscale * (0.22 + 0.78 * Math.pow(rr, 1.3)));
       const tw = lw * (0.55 + 0.3 * rg), td = (D - 3) * (0.55 + 0.3 * rr);
       rec(lcx + (rr - 0.5) * (lw - tw) * 0.5, gl + (far ? 0 : podH), cz + (rg - 0.5) * (D - td) * 0.5, 0, tw, tH - (far ? 0 : podH), td, 0, seed, mat, lit, far ? 3 : 0.2);
       if (!far && tH > 90 && rr > 0.3) rec(lcx, gl + tH, cz, 0, tw * 0.6, 7 + 14 * rg, td * 0.6, 0, seed, mat, lit, 0.2);

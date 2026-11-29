@@ -77,7 +77,7 @@ void main(){
   float side = 1.0 - vP.x * vP.x;
   float round = 1.0 - smoothstep(0.55, 1.0, length(vec2(vP.x, (vP.y - 0.5) * 2.0)));
   float a = mix(side * (0.25 + 0.75 * vP.y), round, uSnow) * vA;
-  a *= mix(0.55, 0.9, uSnow);
+  a *= mix(0.85, 0.9, uSnow);
   gl_FragColor = vec4(uColor * uBright * a, a);
 }
 `;

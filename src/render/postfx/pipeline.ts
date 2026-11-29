@@ -51,9 +51,9 @@ export interface PostSettings {
 
 export const POST_PRESETS: Record<QualityLevel, PostSettings> = {
   low: { bloom: 0.10, vignette: 0.26, grain: 0.012, toneMapping: 'filmic', ao: 0, aoRadius: 1.5, aoQuality: 0, taa: true, godRays: 0, lensFlare: 0.7, chromatic: 0.0, dof: 0, grade: 1, sharpen: 0.15, autoExposure: 0, exposureBias: 1, motionBlur: 0 },
-  medium: { bloom: 0.10, vignette: 0.28, grain: 0.016, toneMapping: 'filmic', ao: 0.8, aoRadius: 1.6, aoQuality: 1, taa: true, godRays: 0.7, lensFlare: 1, chromatic: 0.0035, dof: 0.8, grade: 1, sharpen: 0.2, autoExposure: 0.6, exposureBias: 1, motionBlur: 0 },
-  high: { bloom: 0.11, vignette: 0.28, grain: 0.018, toneMapping: 'filmic', ao: 1.0, aoRadius: 1.8, aoQuality: 2, taa: true, godRays: 1, lensFlare: 1, chromatic: 0.0045, dof: 1, grade: 1, sharpen: 0.22, autoExposure: 0.8, exposureBias: 1, motionBlur: 0 },
-  ultra: { bloom: 0.12, vignette: 0.28, grain: 0.018, toneMapping: 'filmic', ao: 1.1, aoRadius: 2.0, aoQuality: 3, taa: true, godRays: 1.1, lensFlare: 1, chromatic: 0.0055, dof: 1, grade: 1, sharpen: 0.25, autoExposure: 1, exposureBias: 1, motionBlur: 0 },
+  medium: { bloom: 0.10, vignette: 0.28, grain: 0.016, toneMapping: 'filmic', ao: 0.8, aoRadius: 1.6, aoQuality: 1, taa: true, godRays: 0.7, lensFlare: 1, chromatic: 0.0012, dof: 0.8, grade: 1, sharpen: 0.2, autoExposure: 0.6, exposureBias: 1, motionBlur: 0 },
+  high: { bloom: 0.11, vignette: 0.28, grain: 0.018, toneMapping: 'filmic', ao: 1.0, aoRadius: 1.8, aoQuality: 2, taa: true, godRays: 1, lensFlare: 1, chromatic: 0.0016, dof: 1, grade: 1, sharpen: 0.22, autoExposure: 0.8, exposureBias: 1, motionBlur: 0 },
+  ultra: { bloom: 0.12, vignette: 0.28, grain: 0.018, toneMapping: 'filmic', ao: 1.1, aoRadius: 2.0, aoQuality: 3, taa: true, godRays: 1.1, lensFlare: 1, chromatic: 0.0020, dof: 1, grade: 1, sharpen: 0.25, autoExposure: 1, exposureBias: 1, motionBlur: 0 },
 };
 
 /** Per-frame inputs from the sky / weather / application. */
@@ -398,7 +398,7 @@ export class PostPipeline {
       const m = this.dofMat.uniforms;
       m.tScene.value = color; (m.uTexel.value as Vector2).set(1 / W, 1 / H);
       m.uFocus.value = fi.interior.distance; m.uRange.value = fi.interior.range;
-      m.uStrength.value = 7 * fi.interior.strength * s.dof * (H / 1080) * 1.5 + 0.0001;
+      m.uStrength.value = 5 * fi.interior.strength * s.dof * (H / 1080) * 1.5 + 0.0001;
       this.pass(this.dofMat, this.dofRT);
       dofTex = this.dofRT.texture;
     }
