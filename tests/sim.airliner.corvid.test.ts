@@ -5,34 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { createFlightModel, isaAtmosphere, performanceNumbers, tasFromCas, trimFlight } from '../src/sim';
 import {
-  airborne, clamp, ctl, DEG, DT, FLAT, fly, FPM, FT, holdHeading, KT, land, makePitchPilot, onRunway, takeoff,
+  airborne, ctl, DEG, FLAT, fly, FPM, FT, KT, land, measureStall, onRunway, takeoff,
 } from './simHelpers';
 
 const ID = 'corvid-n200' as const;
-
-/** Slow deceleration at idle holding altitude (direct law, so the stall is reachable): 1-g stall speed. */
-export function measureStall(id: Parameters<typeof airborne>[0], massKg: number, landing: boolean): { vs: number; alphaMax: number } {
-  const probe = createFlightModel(id);
-  const nd = probe.data.info.flapDetentsDeg.length;
-  const det = landing ? nd - 1 : 0;
-  const P = performanceNumbers(id, massKg);
-  const fm = airborne(id, 1.35 * (landing ? P.vs1gLanding : P.vs1gClean), 3000, massKg, { flapsDetent: det, gearDown: landing });
-  fm.flightLaw = 'direct';
-  const c = ctl({ throttle: 0, flaps: det / (nd - 1), gear: landing ? 1 : 0, elevatorTrim: fm.lastTrim!.elevatorTrim });
-  const alt0 = fm.state.position.y;
-  const pp = makePitchPilot(fm, 6, 1, 4);
-  let th = fm.flightData(FLAT).pitch, vs = 999, aMax = 0;
-  fly(fm, c, 150, () => {
-    const d = fm.flightData(FLAT);
-    holdHeading(fm, c);
-    th = clamp(th + 0.4 * DEG * ((alt0 - d.altitudeMSL) * 0.05 - d.verticalSpeed) * DT, -5 * DEG, 30 * DEG);
-    pp(c, th);
-    if (d.nz > 0.97) vs = Math.min(vs, d.ias / KT);
-    aMax = Math.max(aMax, d.aoa);
-    if (fm.state.stalled || d.verticalSpeed < -1500 * FPM) return true;
-  });
-  return { vs, alphaMax: aMax };
-}
 
 describe('Corvid N200: low-speed aerodynamics', () => {
   it('1-g stall speeds match the catalog (at max landing weight) and stall alpha is ~16 deg clean', () => {

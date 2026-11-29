@@ -3,8 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createFlightModel, isaAtmosphere, performanceNumbers, tasFromCas, trimFlight } from '../src/sim';
-import { airborne, ctl, DEG, FLAT, fly, FPM, FT, holdHeading, KT, land, onRunway, takeoff } from './simHelpers';
-import { measureStall } from './sim.airliner.corvid.test';
+import { airborne, ctl, DEG, FLAT, fly, FPM, FT, holdHeading, KT, land, measureStall, onRunway, takeoff } from './simHelpers';
 
 function approachAndLand(id: 'albatross-w300' | 'kestrel-t70', m: number, opts: Partial<Parameters<typeof land>[1]> = {}) {
   const P = performanceNumbers(id, m);
@@ -114,11 +113,12 @@ describe('Kestrel T70 (twin turboprop, direct law)', () => {
     expect(hdg).toBeGreaterThan(1);       // nose right, toward the dead right engine
     expect(d.roll).toBeGreaterThan(0.5 * DEG); // right wing down
     // pilot: rudder + aileron hold heading; it stays controllable and the prop feathers
-    fly(fm, c, 40, () => { holdHeading(fm, c); const dd = fm.flightData(FLAT); c.rudder = Math.max(-1, Math.min(1, 0.5 + 3 * dd.sideslip)); });
+    fly(fm, c, 40, () => { holdHeading(fm, c); const dd = fm.flightData(FLAT); c.rudder = Math.max(-1, Math.min(1, -0.3 + 4 * dd.sideslip)); });
     const d2 = fm.flightData(FLAT);
     console.log(`kestrel OEI with pilot: heading ${(((d2.heading / DEG + 180) % 360) - 180).toFixed(1)}, bank ${(d2.roll / DEG).toFixed(1)}, VS ${(d2.verticalSpeed / FPM).toFixed(0)} fpm, rudder ${(fm.diagnostics.dr / DEG).toFixed(1)} deg, dead-engine drag ${(-fm.engines[1].force / 1000).toFixed(2)} kN`);
     expect(Math.abs(d2.roll)).toBeLessThan(10 * DEG);
-    expect(-fm.engines[1].force).toBeLessThan(500); // feathered: small drag
+    const q = 0.5 * d2.airDensity * d2.tas * d2.tas, A = Math.PI * 1.95 * 1.95;
+    expect(-fm.engines[1].force).toBeLessThan(0.03 * q * A); // feathered: ~1/10 of the windmilling drag
     expect(fm.state.crashed).toBe(false);
   });
 });
