@@ -18,8 +18,10 @@ for (const [id, tag] of [['corvid-n200', 'n200'], ['albatross-w300', 'w300'], ['
   SHOTS[`int-${tag}-aisle`] = base(id, 'view=cabin-aisle&t=14&lights=0.9');
   SHOTS[`int-${tag}-aisle-night`] = base(id, 'view=cabin-aisle&t=23&lights=0.3');
 }
-SHOTS['ext-n200-outside'] = base('corvid-n200', 'mode=chase&t=14&n=6');
-SHOTS['ext-n200-inside-hull'] = base('corvid-n200', 'view=cabin-left-window&t=14');
+// exterior proof: same outside camera with setInteriorView(false) (hull drawn, interior hidden) vs setInteriorView(true) (hull hidden: cut-away into the cabin)
+SHOTS['ext-n200-hull'] = base('corvid-n200', 'cam=-17,7,-6&la=0,0.4,0&fov=48&inside=0&t=14');
+SHOTS['ext-n200-cutaway'] = base('corvid-n200', 'cam=-17,7,-6&la=0,0.4,0&fov=48&inside=1&t=14');
+SHOTS['ext-n200-chase'] = base('corvid-n200', 'mode=chase&t=14');
 // ad-hoc: node tools/interior-shot.mjs --q "id=...&view=..." name
 const adhoc = process.argv.indexOf('--q');
 if (adhoc >= 0) { SHOTS[process.argv[adhoc + 2] ?? 'adhoc'] = process.argv[adhoc + 1]; process.argv.splice(adhoc, 2); }

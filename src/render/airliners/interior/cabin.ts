@@ -68,7 +68,12 @@ export function buildCabin(id: AirlinerId, L: InteriorLighting, M: CabinMats): C
     const tan = [b[0] - a[0], b[1] - a[1]];
     let nx = -tan[1], ny = tan[0];
     if (nx * (0 - mid[0]) + ny * (0.3 - mid[1]) < 0) { nx = -nx; ny = -ny; }
-    shell.quad(A, B, C2, D, col, [sd * nx, ny, 0], 1);
+    // Long thin quads (the cabin is 25-50 m) crack near the camera (clipping / interpolation of huge triangles): tile them.
+    const n = Math.max(1, Math.ceil((zb - za) / 0.9));
+    for (let i = 0; i < n; i++) {
+      const t0 = za + (zb - za) * i / n, t1 = za + (zb - za) * (i + 1) / n;
+      shell.quad([A[0], A[1], t0], [B[0], B[1], t0], [B[0], B[1], t1], [A[0], A[1], t1], col, [sd * nx, ny, 0], 1);
+    }
   };
   // wall rows 0->1, 1->2 and 3->4 run the full length; the window band (row 2->3) is cut per window below
   for (const sd of [-1, 1]) {
@@ -147,10 +152,12 @@ export function buildCabin(id: AirlinerId, L: InteriorLighting, M: CabinMats): C
 
   // ---- floor + carpet -----------------------------------------------------------------------------------------------------------
   const xf = xwall(F);
-  carpet.quad([-xf, F, z0], [xf, F, z0], [xf, F, z1], [-xf, F, z1], COL.carpetSeat, [0, 1, 0], 2);
+  const nFloor = Math.max(1, Math.ceil((z1 - z0) / 1.5));
+  const fz = (i: number) => z0 + (z1 - z0) * i / nFloor;
+  for (let i = 0; i < nFloor; i++) carpet.quad([-xf, F, fz(i)], [xf, F, fz(i)], [xf, F, fz(i + 1)], [-xf, F, fz(i + 1)], COL.carpetSeat, [0, 1, 0], 2);
   for (const ax of layout.aisleXs) {
     const hw = spec.cabin.aisleW / 2;
-    carpet.quad([ax - hw, F + 0.002, z0], [ax + hw, F + 0.002, z0], [ax + hw, F + 0.002, z1], [ax - hw, F + 0.002, z1], COL.carpetAisle, [0, 1, 0], 2);
+    for (let i = 0; i < nFloor; i++) carpet.quad([ax - hw, F + 0.002, fz(i)], [ax + hw, F + 0.002, fz(i)], [ax + hw, F + 0.002, fz(i + 1)], [ax - hw, F + 0.002, fz(i + 1)], COL.carpetAisle, [0, 1, 0], 2);
     // aisle edge lights
     for (const r of layout.rows) for (const e of [-1, 1]) floorLit.box(0.012, 0.01, 0.12, 0xffd8a0, { pos: [ax + e * (hw + 0.005), F + 0.012, r.z + 0.0] });
   }
