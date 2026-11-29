@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { createCameraRig } from '../src/render';
+import { createCameraRig } from '../src/render/camera';
 import type { AircraftState } from '../src/contract';
 
 function state(over: Partial<AircraftState> = {}): AircraftState {

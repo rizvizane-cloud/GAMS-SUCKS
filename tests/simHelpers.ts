@@ -103,7 +103,7 @@ export function holdHeading(fm: AirlinerFlightModel, c: ControlInputs, terrain =
   const s = fm.state;
   const hdgErr = wrapPi(d.heading - headingTarget);
   if (s.onGround) {
-    c.rudder = clamp(-0.03 * s.position.x - 2.0 * hdgErr - 0.5 * -s.angularVelocity.y);
+    c.rudder = clamp(-0.02 * s.position.x - 0.15 * s.velocity.x - 3.0 * hdgErr + 4 * s.angularVelocity.y);
     c.aileron = clamp(-1.5 * d.roll);
   } else {
     const bank = clamp(-1.2 * hdgErr - 0.004 * s.position.x, -15 * DEG, 15 * DEG);
