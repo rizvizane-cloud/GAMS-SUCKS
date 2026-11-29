@@ -30,6 +30,7 @@ export interface LegRig {
   oleo: CompressionState;
   tilt: number;
   steerAngle: number;
+  spinAngle: number;
 }
 export interface GearRig {
   group: Group; legs: LegRig[]; wells: Mesh | null; pods: Mesh | null;
@@ -188,7 +189,7 @@ export function buildGear(spec: Spec, m: GearMats, hull: Hull, fairing: Fairing 
     legs.push({
       index: idx, id: gi.id, info: gi, root, steer, lower, bogie, wheelSpin, wheelR: wr, axleDist, stroke, doors: [],
       links: { up: lu, lo: ll, yBarrel: barrelBottom - 0.02, yPiston: -axleDist * 0.78, zOff: rb * 1.7, len: linkLen },
-      brace, retract: { angle: rt.angle, axis: ax, shortenTo: rt.shortenTo }, oleo: { x: 0, v: 0 }, tilt: 0, steerAngle: 0,
+      brace, retract: { angle: rt.angle, axis: ax, shortenTo: rt.shortenTo }, oleo: { x: 0, v: 0 }, tilt: 0, steerAngle: 0, spinAngle: 0,
     });
   });
 
@@ -333,6 +334,7 @@ export function buildGear(spec: Spec, m: GearMats, hull: Hull, fairing: Fairing 
   const q = new Quaternion(), q2 = new Quaternion();
   const up = new Vector3(0, 1, 0);
   let wheelAngle = 0;
+  let spinSpeed = 0;
   let wasOnGround = true;
   let lastVy = 0;
   const gaxisX = new Vector3(1, 0, 0);
@@ -364,7 +366,8 @@ export function buildGear(spec: Spec, m: GearMats, hull: Hull, fairing: Fairing 
     if (s.onGround && !wasOnGround) kick = Math.min(1.5, Math.max(0, -lastVy) * 0.25);
     wasOnGround = s.onGround;
     lastVy = s.velocity.y;
-    wheelAngle -= (groundSpeed / Math.max(0.1, legs[1]?.wheelR ?? 0.5)) * dt;
+    // wheels spin with the ground speed; in the air they spin down slowly
+    if (s.onGround) spinSpeed = groundSpeed; else spinSpeed *= Math.exp(-dt * 0.35);
     const steerCmd = c.nwSteer ?? c.rudder * 0.9;
     for (const leg of legs) {
       // retraction pose
@@ -388,8 +391,8 @@ export function buildGear(spec: Spec, m: GearMats, hull: Hull, fairing: Fairing 
         leg.bogie.rotation.x = leg.tilt;
       }
       // wheels
-      const spin = wheelAngle * (leg.wheelR / Math.max(0.1, leg.wheelR));
-      for (const w of leg.wheelSpin) w.rotation.x = spin;
+      leg.spinAngle -= (spinSpeed / Math.max(0.1, leg.wheelR)) * dt;
+      for (const w of leg.wheelSpin) w.rotation.x = leg.spinAngle;
       // links
       setLink(leg, leg.oleo.x + shorten, leg.steer ? leg.steer.quaternion : null);
       // drag brace linkage
@@ -419,6 +422,7 @@ export function buildGear(spec: Spec, m: GearMats, hull: Hull, fairing: Fairing 
       }
       leg.root.visible = gPos > 0.002 || true;
     }
+    wheelAngle = spinSpeed;
     void gaxisX;
   };
 

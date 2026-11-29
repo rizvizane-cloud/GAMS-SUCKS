@@ -180,8 +180,6 @@ export function buildWings(spec: Spec, m: WingMats): WingRig {
     }
   }
   // flap-track fairings + fences + static dischargers
-  const surfR = surfs[1];
-  const frameR = (w: number) => geo.frame(w, 1);
   for (const side of [-1, 1]) {
     for (const x of W.trackX) {
       const f = geo.frame(x, side);
@@ -194,7 +192,6 @@ export function buildWings(spec: Spec, m: WingMats): WingRig {
       staticParts.push(paint(g, KIND.NEUTRAL));
     }
   }
-  void surfR; void frameR;
   const statics = new Mesh(mergeG(staticParts), m.paint);
   statics.name = 'wings'; statics.castShadow = true; statics.receiveShadow = true;
 
@@ -214,7 +211,6 @@ export function buildWings(spec: Spec, m: WingMats): WingRig {
     const fm = frameOf ? frameOf((wA + wB) / 2) : geo.frame((wA + wB) / 2, side);
     return { pivot, mesh, rest: Hin.clone(), axis, cd: fm.chordDir.clone(), down: fm.upDir.clone().negate(), chord: fm.chord, side, tag, spanMid: (wA + wB) / 2 };
   };
-  void surfR;
   const slats: Piece[] = [], flaps: Piece[] = [], ailerons: Piece[] = [], spoilers: Piece[] = [];
   for (const side of [-1, 1]) {
     const sn = side < 0 ? 'L' : 'R';
@@ -355,7 +351,7 @@ export function buildWings(spec: Spec, m: WingMats): WingRig {
     return f.le.clone().addScaledVector(f.chordDir, xc * f.chord).addScaledVector(f.upDir, y * f.chord);
   };
   const anchors = {
-    tipLeft: wlTop(tipL, 0.35).add(new Vector3(side0(W.winglet) * -1, 0, 0)), tipRight: wlTop(tipR, 0.35),
+    tipLeft: wlTop(tipL, 0.35), tipRight: wlTop(tipR, 0.35),
     strobeLeft: wlTop(tipL, 0.98), strobeRight: wlTop(tipR, 0.98),
     tailNav: new Vector3(0, fn.y1 - 0.15, finTopF.le.z + finTopF.chord * 0.97),
     finTop: new Vector3(0, fn.y1, finTopF.le.z + finTopF.chord * 0.5), finLE: new Vector3(0, fn.y1 - 0.2, finTopF.le.z),
@@ -364,14 +360,12 @@ export function buildWings(spec: Spec, m: WingMats): WingRig {
     wingTopMid: wingSurface(wMain * 0.4, 0.4, true),
     finMidLE: finFrame(lerp(fn.y0, fn.y1, 0.5)).le.clone(),
   };
-  void cylBetween; void revolveZ; void Quaternion; void airlinerSpec; void lerp;
 
   return {
     statics, slats, flaps, ailerons, spoilers, stab, elevators, stabMesh, fin, rudder, groups: group,
     anchors, wingFrame: (w, side) => geo.frame(w, side), wingSurf: surfs[1], wMain, wMax, stabSurf: (side) => stabSurfs[side],
   };
 }
-function side0(w: unknown): number { void w; return 0; }
 
 export type { WingStation };
 

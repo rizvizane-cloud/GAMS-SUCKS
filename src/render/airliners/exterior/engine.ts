@@ -88,13 +88,10 @@ export function buildEngines(spec: Spec, m: EngineMats, wingSurface: (x: number,
       for (let i = 0; i <= 8; i++) { const a = (i / 8) * (Math.PI / 2); arcOuter.push([zLipC - Math.sin(a) * lipR, rLipC + Math.cos(a) * lipR]); }
       for (let i = 0; i <= 8; i++) { const a = (i / 8) * (Math.PI / 2); arcInner.push([zLipC - Math.cos(a) * lipR, rLipC - Math.sin(a) * lipR]); }
       // outer fixed cowl: from the lip crest aft to the split
-      const outerProf: [number, number][] = [];
-      outerProf.push(...arcOuter.slice(2).reverse().reverse().map((p) => p));
-      // arcOuter runs from the crest (top) toward the front; start at front, go over the crest, then aft
+      // arcOuter runs from the crest (top) toward the front; start at the front, go over the crest, then aft
       const outerProfFinal: [number, number][] = [arcOuter[arcOuter.length - 1], ...arcOuter.slice(0, -1).reverse()];
       for (let i = 1; i <= 24; i++) { const t = 0.03 + ((tSplit - 0.03) * i) / 24; outerProfFinal.push([zOf(t), ro(t)]); }
       const outerG = revolveZ(outerProfFinal, 48);
-      outerG.userData = {};
       // uv.y = axial fraction for the livery lip ring
       const uvA = outerG.getAttribute('uv');
       const zMin = zOf(0), zMax = zOf(tSplit);
@@ -103,9 +100,7 @@ export function buildEngines(spec: Spec, m: EngineMats, wingSurface: (x: number,
       paint(outerG, KIND.NACELLE);
       void zMax;
       // inner duct (dark): from the lip inner arc aft to the split
-      const innerProf: [number, number][] = [arcInner[arcInner.length - 1], ...arcInner.slice(0, -1).reverse()].reverse();
       const ductProf: [number, number][] = [...arcInner.slice().reverse()];
-      void innerProf;
       for (let i = 1; i <= 10; i++) { const t = 0.03 + ((tSplit - 0.03) * i) / 10; ductProf.push([zOf(t), rI * (t < tFace ? lerp(1.0, 1.015, smooth(0.03, tFace, t)) : 1.015)]); }
       const ductG = revolveZ(ductProf, 48, { flip: true });
       // fan cowl + reverser sleeve (outer + inner skins), translates aft with reverser deployment
