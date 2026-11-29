@@ -291,7 +291,7 @@ function installHook(): void {
 export function registerShadowReceiver(material: Material): void {
   const m = material as ShaderMaterial & { userData: Record<string, unknown> };
   m.userData.osShadowReceiver = true;
-  if (m.isShaderMaterial && !m.isRawShaderMaterial) {
+  if (m.isShaderMaterial && !(m as unknown as { isRawShaderMaterial?: boolean }).isRawShaderMaterial) {
     let changed = false;
     if (!m.lights) { m.lights = true; changed = true; }
     const lib = UniformsLib.lights as Record<string, IUniform>;

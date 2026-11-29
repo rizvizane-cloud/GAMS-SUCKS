@@ -148,7 +148,7 @@ export function createSky(scene: Scene): Sky {
   const sunLight = new DirectionalLight(0xffffff, 1);
   const shadow = new CascadedShadow();
   shadow.cascadedGlsl = patchReport.shadow;
-  sunLight.shadow = shadow;
+  sunLight.shadow = shadow as unknown as DirectionalLight["shadow"];
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.bias = -0.0003;

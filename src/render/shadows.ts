@@ -17,8 +17,15 @@
  * integer powers of the ratio, that grid is also a grid of every finer cascade, so ALL cascades are shimmer-free at once.
  */
 import {
-  DirectionalLight, DirectionalLightShadow, Frustum, Matrix4, OrthographicCamera, Vector3, Vector4,
+  DirectionalLight, Frustum, LightShadow, Matrix4, OrthographicCamera, Vector2, Vector3, Vector4,
 } from 'three';
+
+/** three keeps these members internal (untyped); the multi-viewport shadow protocol of WebGLShadowMap relies on them. */
+interface ShadowInternals {
+  _frameExtents: Vector2; _viewportCount: number; _viewports: Vector4[];
+  _updateMatrix(cam: OrthographicCamera, m: Matrix4, f: Frustum, viewport?: Vector4): void;
+}
+interface CamInternals { _reversedDepth: boolean }
 
 export const CASCADE_RATIO = 4;
 export const MAX_CASCADES = 4;
@@ -104,7 +111,7 @@ const _pos = new Vector3();
 const _tmpB = { x: new Vector3(), y: new Vector3(), z: new Vector3() };
 const _snap = new Vector3();
 
-export class CascadedShadow extends DirectionalLightShadow {
+export class CascadedShadow extends LightShadow<OrthographicCamera> {
   /** Number of cascades actually rendered (1..4). */
   cascadeCount = 4;
   /** Half-extent (m) of cascade 0. */
@@ -125,17 +132,20 @@ export class CascadedShadow extends DirectionalLightShadow {
   /** true when the patched GLSL is active; otherwise behaves as a plain single-map directional shadow. */
   cascadedGlsl = true;
 
+  readonly isDirectionalLightShadow = true;
+  private get p(): ShadowInternals { return this as unknown as ShadowInternals; }
+
   constructor() {
-    super();
+    super(new OrthographicCamera(-5, 5, 5, -5, 0.5, 500));
     this.mapSize.set(2048, 2048);
-    this._frameExtents.set(2, 2);
-    this._viewportCount = 4;
-    this._viewports = [];
+    this.p._frameExtents.set(2, 2);
+    this.p._viewportCount = 4;
+    this.p._viewports = [];
     for (let i = 0; i < MAX_CASCADES; i++) {
       this.cameras.push(new OrthographicCamera());
       this.matrices.push(new Matrix4());
       this.frustums.push(new Frustum());
-      this._viewports.push(new Vector4());
+      this.p._viewports.push(new Vector4());
     }
   }
 
@@ -148,12 +158,12 @@ export class CascadedShadow extends DirectionalLightShadow {
 
   override updateMatrices(light: DirectionalLight): void {
     const count = this.cascadedGlsl ? this.cascadeCount : 1;
-    this._viewportCount = count;
+    this.p._viewportCount = count;
     const tilePx = this.mapSize.x;
     const inset = TILE_INSET_TEXELS / tilePx;
     for (let i = 0; i < MAX_CASCADES; i++) {
       const [tx, ty] = atlasTile(i);
-      this._viewports[i].set(tx + inset, ty + inset, 1 - 2 * inset, 1 - 2 * inset);
+      this.p._viewports[i].set(tx + inset, ty + inset, 1 - 2 * inset, 1 - 2 * inset);
     }
     // direction towards the sun from the light's own position/target (the sky places them along the key direction)
     _pos.setFromMatrixPosition(light.matrixWorld).sub(_tmpB.z.setFromMatrixPosition(light.target.matrixWorld));
@@ -177,11 +187,11 @@ export class CascadedShadow extends DirectionalLightShadow {
       cam.quaternion.setFromRotationMatrix(_m4);
       cam.left = -radii[i]; cam.right = radii[i]; cam.top = radii[i]; cam.bottom = -radii[i];
       cam.near = near; cam.far = far;
-      cam._reversedDepth = this.camera._reversedDepth;
+      (cam as unknown as CamInternals)._reversedDepth = (this.camera as unknown as CamInternals)._reversedDepth;
       cam.coordinateSystem = this.camera.coordinateSystem;
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld(true);
-      this._updateMatrix(cam, i === 0 ? this.matrix : this.matrices[i], this.frustums[i]);
+      this.p._updateMatrix(cam, i === 0 ? this.matrix : this.matrices[i], this.frustums[i]);
     }
     // keep `this.camera` (used by three for layers and as a fallback) consistent with cascade 0
     this.camera.position.copy(_pos);
