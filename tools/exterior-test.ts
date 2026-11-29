@@ -115,6 +115,7 @@ sun.castShadow = true; renderer.render(scene, camera);
 renderer.render(scene, camera);
 // measurements
 const box = new THREE.Box3();
+const lowest = { y: 1e9, name: '' };
 model.group.traverse((o) => {
   const m = o as THREE.Mesh;
   if (!m.isMesh || m.userData.noBounds || !m.visible) return;
@@ -122,11 +123,12 @@ model.group.traverse((o) => {
   const b = g.boundingBox!.clone();
   if ((m as THREE.InstancedMesh).isInstancedMesh) { /* windows: ignore */ }
   b.applyMatrix4(m.matrixWorld);
+  if (b.min.y < lowest.y) { lowest.y = b.min.y; lowest.name = m.name; }
   box.union(b);
 });
 (window as any).__info = {
   id, buildMs: Math.round(buildMs), tris: triCount(model.group), calls: mainCalls, triRender: mainTris,
   size: box.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)), min: box.min.toArray().map((v) => +v.toFixed(2)), max: box.max.toArray().map((v) => +v.toFixed(2)),
-  geoms: renderer.info.memory.geometries,
+  geoms: renderer.info.memory.geometries, lowest,
 };
 (window as any).__ready = true;

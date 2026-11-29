@@ -31,6 +31,20 @@ add('ext-corvid-cockpit', 'ac=corvid-n200&x=-7&y=3.6&z=-19.5&la=-0.5,1.6,-16&fov
 add('ext-corvid-root', 'ac=corvid-n200&x=-9&y=3.2&z=-6&la=-2.5,-0.3,1&fov=44&n1=0');
 add('ext-corvid-tailclose', 'ac=corvid-n200&x=-9&y=4.5&z=26&la=0,3.5,18&fov=42&n1=0&el=0.5&rud=0.6&trim=0.6');
 add('ext-corvid-belly', 'ac=corvid-n200&x=-8&y=0.35&z=-6&la=0,-0.8,1&fov=60&n1=0&gear=1');
+const CLOSE = {
+  'corvid-n200': { cock: '-7,3.6,-19.5|-0.5,1.6,-16', tail: '-9,5,27|0,4,19', gearside: '-9,-1.2,3|-3.8,-2.4,3', night: '-14,3,-20|-4,0.5,-6', mainwing: '-12,2,2|-8,0.3,3' },
+  'albatross-w300': { cock: '-12,6,-37|-1,2.6,-27', tail: '-16,8,48|0,6,40', gearside: '-12,-1.5,4|-5.5,-3.6,3.2', night: '-24,5,-34|-6,0,-8', mainwing: '-18,4,4|-14,1,4' },
+  'kestrel-t70': { cock: '-5,2.6,-16.5|-0.3,1.2,-10.8', tail: '-8,6,24|0,5,19', gearside: '-6,-0.8,1|-4,-1.4,-1.8', night: '-10,2.2,-16|-4,0,-4', mainwing: '-9,3.5,2|-7,1.5,0' },
+};
+for (const [ac, c] of Object.entries(CLOSE)) {
+  const tag = ac.split('-')[0];
+  const cam = (v) => { const [p, l] = v.split('|'); const [x, y, z] = p.split(','); return `x=${x}&y=${y}&z=${z}&la=${l}`; };
+  add(`cl-${tag}-cockpit`, `ac=${ac}&${cam(c.cock)}&fov=32&n1=0`);
+  add(`cl-${tag}-tail`, `ac=${ac}&${cam(c.tail)}&fov=42&n1=0&el=0.5&rud=0.6&trim=0.6`);
+  add(`cl-${tag}-gearside`, `ac=${ac}&${cam(c.gearside)}&fov=42&n1=0`);
+  add(`cl-${tag}-nightclose`, `ac=${ac}&night=1&n1=30&${cam(c.night)}&fov=46&st=0.03`);
+  add(`cl-${tag}-mainwing`, `ac=${ac}&${cam(c.mainwing)}&fov=46&n1=0&flaps=1&spoil=1&ail=0.7`);
+}
 add('ext-corvid-front', 'ac=corvid-n200&x=0&y=3&z=-40&la=0,0.5,0&fov=30&n1=0');
 add('ext-corvid-nose', 'ac=corvid-n200&x=-8&y=2.2&z=-24&la=0,0.4,-16&fov=36&n1=0');
 add('ext-view-tail', 'ac=corvid-n200&view=tail-fin&w=960&h=540');
