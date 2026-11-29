@@ -241,11 +241,18 @@ export function createCameraRig(): CameraRig {
           TMP.off.y += Math.sin(time * 83.1 + 2.0) * vib + Math.sin(time * 12.9) * jit;
           TMP.off.z += Math.sin(time * 61.7 + 0.4) * vib * 0.5;
           // critically damped lag (omega ~ 14 rad/s)
+          // Explicit integration of this stiff spring is only stable for small steps (2*z*w*dt < 2), so sub-step it:
+          // a long frame (tab switch, slow GPU) must never make the camera diverge.
           const w = 14, z = 0.75;
-          for (const ax of ['x', 'y', 'z'] as const) {
-            const acc = w * w * (TMP.off[ax] - head[ax]) - 2 * z * w * headVel[ax];
-            headVel[ax] += acc * dt; head[ax] += headVel[ax] * dt;
+          const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
+          for (let i = 0; i < n; i++) {
+            for (const ax of ['x', 'y', 'z'] as const) {
+              const acc = w * w * (TMP.off[ax] - head[ax]) - 2 * z * w * headVel[ax];
+              headVel[ax] += acc * h; head[ax] += headVel[ax] * h;
+            }
           }
+          // Self-heal if anything ever produced a non-finite or absurd offset.
+          if (!(Math.abs(head.x) < 1 && Math.abs(head.y) < 1 && Math.abs(head.z) < 1)) { head.set(0, 0, 0); headVel.set(0, 0, 0); }
           TMP.v.copy(head).applyQuaternion(q);
           rawPos.copy(TMP.v2).add(TMP.v);
           // orientation: aircraft * look
