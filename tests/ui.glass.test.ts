@@ -195,7 +195,8 @@ describe('engines, torque and messages', () => {
 describe('limits + hints', () => {
   it('speed limits fall back to the catalog', () => {
     const l = speedLimits(corvid, fd({ vmoKt: undefined, mmo: undefined, vlsKt: undefined, vsKt: undefined }));
-    expect(l.vmo).toBe(350); expect(l.mmo).toBe(0.82); expect(l.vs).toBe(128);
+    // Read the expected values from the catalog so retuning an aircraft doesn't silently break this test.
+    expect(l.vmo).toBe(corvid.vmo); expect(l.mmo).toBe(corvid.mmo); expect(l.vs).toBe(corvid.vs1);
     expect(l.vls).toBeGreaterThan(l.vs);
   });
   it('flap detent index', () => {
