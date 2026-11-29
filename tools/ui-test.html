@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Open Skies UI test bench</title>
+<style>
+  html,body{margin:0;height:100%;background:#445;overflow:hidden;font-family:system-ui,sans-serif}
+  /* a fake sky-ish backdrop so HUD / menus read as overlays */
+  #scene{position:fixed;inset:0;background:linear-gradient(#5b8fc7,#b9d4ea 55%,#6f8a52 55.2%,#4c6137)}
+  #ui{position:fixed;inset:0}
+  #panelhost{position:absolute;inset:0}
+  #cap{position:fixed;left:8px;bottom:4px;color:#fff;font:11px monospace;opacity:.7}
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div id="ui"><div id="panelhost"></div></div>
+<div id="cap"></div>
+<script type="module">
+import { createInstrumentPanel, createHud, createMenuOverlay, PANEL_ASPECT } from '/src/ui/index.ts';
+
+const params = new URLSearchParams(location.search);
+const host = document.getElementById('panelhost');
+const ui = document.getElementById('ui');
+const mode = params.get('mode') || 'panel';       // panel | full
+const panel = createInstrumentPanel(mode === 'texture' ? null : host, { cssWidth: params.get('w') || undefined });
+const hud = createHud(ui);
+const menu = createMenuOverlay(ui, {});
+if (mode === 'texture') {
+  // behave as a 3D cockpit texture: show the raw canvas full-window
+  const c = panel.canvas; c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:auto;aspect-ratio:' + PANEL_ASPECT;
+  document.body.appendChild(c);
+}
+hud.setVisible(params.get('hud') !== '0');
+panel.setVisible(params.get('panel') !== '0');
+
+const KT = 0.514444, FT = 0.3048;
+const D2R = Math.PI / 180;
+const base = () => ({
+  d: { ias: 51.4, tas: 54, groundSpeed: 54, mach: 0.16, aoa: 0.06, sideslip: 0, verticalSpeed: 0, heading: 270 * D2R, pitch: 2 * D2R, roll: 0,
+       altitudeMSL: 5500 * FT, altitudeAGL: 4000 * FT, nz: 1, airDensity: 1.0, pressure: 82000, temperature: 281, rpm: 2350,
+       manifoldPressure: 23 * 3386.39, fuelFlowKgPerHour: 22, fuelKg: 70, flaps: 0, turnRate: 0, slipBall: 0 },
+  s: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, angularVelocity: { x: 0, y: 0, z: 0 },
+       engineRPM: 2350, fuelKg: 70, flapsActual: 0, onGround: false, stalled: false, crashed: false, engineRunning: true, time: 1000 },
+});
+const SCEN = {
+  cruise: (x) => x,
+  climbturn: ({ d, s }) => { Object.assign(d, { ias: 75 * KT, tas: 80 * KT, verticalSpeed: 700 * FT / 60, heading: 45 * D2R, pitch: 8 * D2R, roll: 20 * D2R, turnRate: 3 * D2R, slipBall: 0.35, altitudeMSL: 3250 * FT, rpm: 2600, manifoldPressure: 27 * 3386.39, fuelFlowKgPerHour: 33, nz: 1.06 }); s.engineRPM = 2600; return { d, s }; },
+  approach: ({ d, s }) => { Object.assign(d, { ias: 65 * KT, verticalSpeed: -500 * FT / 60, heading: 355 * D2R, pitch: -3 * D2R, roll: -4 * D2R, turnRate: -0.8 * D2R, slipBall: -0.15, altitudeMSL: 1240 * FT, rpm: 1750, manifoldPressure: 15 * 3386.39, fuelFlowKgPerHour: 12, flaps: 0.667 }); s.flapsActual = 0.667; s.fuelKg = 18; return { d, s }; },
+  stall: ({ d, s }) => { Object.assign(d, { ias: 43 * KT, aoa: 0.3, verticalSpeed: -900 * FT / 60, heading: 180 * D2R, pitch: 14 * D2R, roll: -9 * D2R, nz: 0.7, altitudeMSL: 3900 * FT, rpm: 2700, manifoldPressure: 29.5 * 3386.39, fuelFlowKgPerHour: 38 }); s.stalled = true; s.flapsActual = 1; d.flaps = 1; return { d, s }; },
+  ground: ({ d, s }) => { Object.assign(d, { ias: 0, tas: 0, groundSpeed: 0, aoa: 0, pitch: 0, heading: 0, altitudeMSL: 130 * FT, altitudeAGL: 0, rpm: 750, manifoldPressure: 13.5 * 3386.39, fuelFlowKgPerHour: 6, temperature: 288, pressure: 101325 }); s.onGround = true; s.engineRPM = 750; s.time = 5; return { d, s }; },
+  dive: ({ d, s }) => { Object.assign(d, { ias: 171 * KT, aoa: -0.02, verticalSpeed: -3200 * FT / 60, heading: 123 * D2R, pitch: -18 * D2R, roll: 42 * D2R, turnRate: 9 * D2R, slipBall: -0.7, nz: 1.8, altitudeMSL: 9200 * FT, rpm: 3000, manifoldPressure: 20 * 3386.39 }); s.engineRPM = 3000; return { d, s }; },
+  engineout: ({ d, s }) => { Object.assign(d, { ias: 68 * KT, verticalSpeed: -700 * FT / 60, heading: 310 * D2R, pitch: -5 * D2R, altitudeMSL: 2600 * FT, rpm: 480, manifoldPressure: 20 * 3386.39, fuelFlowKgPerHour: 0, fuelKg: 0 }); s.engineRunning = false; s.fuelKg = 0; s.engineRPM = 480; return { d, s }; },
+};
+
+let scenario = params.get('scenario') || 'cruise';
+let t0 = performance.now();
+function make(name) { return SCEN[name](base()); }
+let cur = make(scenario);
+let animate = params.get('anim') === '1';
+
+function frameData() {
+  if (!animate) return cur;
+  const t = (performance.now() - t0) / 1000;
+  const { d, s } = make('cruise');
+  d.heading = ((t * 8) % 360) * D2R;
+  d.roll = Math.sin(t * 0.5) * 30 * D2R; d.pitch = Math.sin(t * 0.37) * 12 * D2R;
+  d.turnRate = Math.sin(t * 0.5 - 0.5) * 4 * D2R;
+  d.ias = (80 + 60 * Math.sin(t * 0.3)) * KT;
+  d.verticalSpeed = Math.sin(t * 0.4) * 1200 * FT / 60;
+  d.altitudeMSL = (4000 + 3000 * Math.sin(t * 0.2)) * FT;
+  d.slipBall = Math.sin(t * 1.3) * 0.5;
+  d.rpm = 2000 + 500 * Math.sin(t * 0.45); s.engineRPM = d.rpm;
+  d.flaps = s.flapsActual = (Math.sin(t * 0.2) + 1) / 2;
+  s.time = t;
+  return { d, s };
+}
+function loop() {
+  const { d, s } = frameData();
+  panel.update(d, s);
+  hud.update(d, s, 60);
+  document.getElementById('cap').textContent = scenario + (animate ? ' (animated)' : '');
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---- hooks for tools/ui-shot.mjs
+window.__ui = {
+  panel, hud, menu,
+  scenario(name, settle = 60) {
+    scenario = name; animate = false; cur = make(name);
+    panel.setVisible(true);
+    for (let i = 0; i < settle; i++) panel.update(cur.d, cur.s, 1.0); // settle thermal state deterministically
+    for (let i = 0; i < 20; i++) panel.update(cur.d, cur.s, 0.05); // and let springs converge
+    hud.update(cur.d, cur.s, 60);
+    return name;
+  },
+  scenarios: Object.keys(SCEN),
+  size: () => ({ w: panel.canvas.width, h: panel.canvas.height }),
+};
+// settle initially in non-animated mode
+if (!animate) window.__ui.scenario(scenario);
+</script>
+</body>
+</html>
