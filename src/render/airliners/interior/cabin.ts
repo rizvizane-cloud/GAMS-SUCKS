@@ -97,7 +97,13 @@ export function buildCabin(id: AirlinerId, L: InteriorLighting, M: CabinMats): C
   for (const sd of [-1, 1] as const) {
     const mine = cells.filter((c) => c.sd === sd).sort((a, b) => a.z - b.z);
     // gap fill
-    const solid = (za: number, zb: number) => { if (zb - za > 1e-3) shell.quad(wallPt(sd, ya, za), wallPt(sd, ya, zb), wallPt(sd, yb, zb), wallPt(sd, yb, za), COL.wall, nIn(sd, (ya + yb) / 2)); };
+    // The wall is an arc, so the straight edge of a gap quad would sit inside the arc points of the window ring (up to ~2 cm: a see-through
+    // crack). Split the gap quads at the same heights as the ring's outer vertices so the shared edges match exactly.
+    const bandYs = [ya, sill + r, wTop - r, yb];
+    const solid = (za: number, zb: number) => {
+      if (zb - za < 1e-3) return;
+      for (let k = 0; k + 1 < bandYs.length; k++) shell.quad(wallPt(sd, bandYs[k], za), wallPt(sd, bandYs[k], zb), wallPt(sd, bandYs[k + 1], zb), wallPt(sd, bandYs[k + 1], za), COL.wall, nIn(sd, (bandYs[k] + bandYs[k + 1]) / 2));
+    };
     let zc = z0;
     for (const c of mine) { solid(zc, c.z - cw / 2); zc = c.z + cw / 2; }
     solid(zc, z1);
