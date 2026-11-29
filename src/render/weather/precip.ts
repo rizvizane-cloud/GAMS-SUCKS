@@ -4,7 +4,7 @@
  * in the vertex shader, so parallax is correct and the cost is one draw call.
  */
 import {
-  BufferAttribute, Camera, Color, CustomBlending, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor,
+  BufferAttribute, Camera, Color, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor,
   ShaderMaterial, Vector2, Vector3,
 } from 'three';
 
@@ -117,7 +117,7 @@ export class PrecipLayer {
         uCamVel: { value: new Vector3() }, uHalf: { value: this.half }, uAmount: { value: 0 }, uSnow: { value: 0 }, uTime: { value: 0 }, uLenScale: { value: 1 },
         uWidthPx: { value: 1.4 }, uViewport: { value: new Vector2(960, 540) }, uColor: { value: new Color(0.8, 0.85, 0.95) }, uBright: { value: 1 },
       },
-      transparent: true, depthWrite: false, depthTest: true, fog: false, toneMapped: false,
+      transparent: true, depthWrite: false, depthTest: true, fog: false, toneMapped: false, side: DoubleSide,
       blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
     });
     this.mesh = new Mesh(this.geo, this.material);

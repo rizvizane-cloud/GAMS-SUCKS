@@ -3,7 +3,7 @@
  * bolt (midpoint-displaced polyline with branches rendered as screen-space ribbons, HDR so it blooms).
  */
 import {
-  AdditiveBlending, BufferAttribute, Camera, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector2, Vector3,
+  AdditiveBlending, BufferAttribute, Camera, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector2, Vector3,
 } from 'three';
 import { flashEnvelope, nextStrikeDelay } from './state';
 
@@ -113,7 +113,7 @@ export class LightningSystem {
     this.geo.setAttribute('aA', this.aAattr); this.geo.setAttribute('aB', this.aBattr);
     this.geo.instanceCount = 0;
     this.material = new ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, fog: false, toneMapped: false,
+      vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true, blending: AdditiveBlending, fog: false, toneMapped: false, side: DoubleSide,
       uniforms: { uViewport: { value: new Vector2(960, 540) }, uWidthPx: { value: 2.2 }, uOrigin: { value: this.origin }, uIntensity: { value: 0 } },
     });
     this.mesh = new Mesh(this.geo, this.material);
